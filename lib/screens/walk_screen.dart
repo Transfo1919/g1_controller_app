@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/robot_state.dart';
 import '../services/g1_api_service.dart';
@@ -14,24 +15,70 @@ class WalkScreen extends StatefulWidget {
   State<WalkScreen> createState() => _WalkScreenState();
 }
 
-class _WalkScreenState extends State<WalkScreen> {
+/// Homme-mort : tant qu'un bouton est tenu, la consigne est renvoyée toutes
+/// les [_resendPeriod]. Le daemon walk_control.py côté robot arrête la
+/// marche s'il ne reçoit plus rien depuis 0.4 s — donc un "stop" perdu
+/// (WiFi, app tuée) ne laisse jamais le robot marcher.
+const _resendPeriod = Duration(milliseconds: 100);
+
+class _WalkScreenState extends State<WalkScreen> with WidgetsBindingObserver {
   double _forward = 0;
   double _lateral = 0;
   double _rotation = 0;
   String _camera = 'ugreen'; // 'ugreen' ou 'realsense' — voir vision_server.py
+  Timer? _resendTimer;
 
-  void _apply() {
+  bool get _moving => _forward != 0 || _lateral != 0 || _rotation != 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Appel entrant, écran verrouillé, retour à l'accueil : un doigt
+    // peut rester "tenu" sans que onTapUp n'arrive jamais.
+    if (state != AppLifecycleState.resumed && _moving) _stop();
+  }
+
+  @override
+  void didUpdateWidget(covariant WalkScreen old) {
+    super.didUpdateWidget(old);
+    // build() suit didUpdateWidget : pas besoin de setState ici.
+    if (!widget.state.connected && _resendTimer != null) _halt(updateUi: false);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _halt(updateUi: false);
+    super.dispose();
+  }
+
+  void _send() {
     widget.api.sendWalk(forward: _forward, lateral: _lateral, rotation: _rotation);
   }
 
-  void _stop() {
-    setState(() {
-      _forward = 0;
-      _lateral = 0;
-      _rotation = 0;
-    });
+  void _apply() {
+    _send();
+    _resendTimer ??= Timer.periodic(_resendPeriod, (_) => _send());
+  }
+
+  /// Coupe la répétition et envoie l'arrêt explicite (le watchdog robot
+  /// reste le filet si ce message-là se perd).
+  void _halt({bool updateUi = true}) {
+    _resendTimer?.cancel();
+    _resendTimer = null;
+    _forward = 0;
+    _lateral = 0;
+    _rotation = 0;
+    if (updateUi && mounted) setState(() {});
     widget.api.stopWalk();
   }
+
+  void _stop() => _halt();
 
   @override
   Widget build(BuildContext context) {
