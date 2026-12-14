@@ -9,6 +9,7 @@ import '../models/robot_state.dart';
 import '../models/gesture.dart';
 import '../models/preview_status.dart';
 import '../models/arm_gesture.dart';
+import '../models/agent_status.dart';
 
 /// Client vers l'API custom (Couche 2 : FastAPI/WebSocket) qui tourne sur
 /// le PC de développement embarqué du G1. Ne contient AUCUNE logique
@@ -36,6 +37,10 @@ abstract class G1ApiService {
   Future<Map<String, String?>> fetchGripperStates();
   /// Ouvre ou ferme une pince (side : "gauche" ou "droite"). Rend l'état réel des deux.
   Future<Map<String, String?>> setGripper(String side, {required bool close});
+  /// Agent vocal G1 i-interim (main.py) : état, lancement dans un mode, arrêt.
+  Future<AgentStatus> fetchAgentStatus();
+  Future<AgentStatus> startAgent(String mode);
+  Future<AgentStatus> stopAgent();
   Future<PreviewStatus> fetchPreviewStatus(String category, String pklFilename, {String camera = 'trois_quarts'});
   Future<void> requestPreviewGeneration(String category, String pklFilename, {String camera = 'trois_quarts'});
   /// URL absolue de la vidéo une fois prête (null si pas de backend, ex: mode démo).
@@ -215,6 +220,29 @@ class _LiveG1ApiService implements G1ApiService {
     return _gripperStates(res);
   }
 
+  AgentStatus _agentStatus(http.Response res) {
+    if (res.statusCode != 200) {
+      String detail = res.body;
+      try {
+        detail = (jsonDecode(res.body) as Map<String, dynamic>)['detail']?.toString() ?? res.body;
+      } catch (_) {}
+      throw Exception('Agent : $detail');
+    }
+    return AgentStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  @override
+  Future<AgentStatus> fetchAgentStatus() async =>
+      _agentStatus(await http.get(Uri.parse('http://$host:$port/agent')).timeout(const Duration(seconds: 6)));
+
+  @override
+  Future<AgentStatus> startAgent(String mode) async => _agentStatus(
+      await http.post(Uri.parse('http://$host:$port/agent/lancer/$mode')).timeout(const Duration(seconds: 10)));
+
+  @override
+  Future<AgentStatus> stopAgent() async => _agentStatus(
+      await http.post(Uri.parse('http://$host:$port/agent/arreter')).timeout(const Duration(seconds: 20)));
+
   @override
   Future<void> emergencyStop() async => _send({'type': 'emergency_stop'});
 
@@ -354,6 +382,26 @@ class _DemoG1ApiService implements G1ApiService {
   }
 
   final Map<String, String?> _grippers = {'gauche': 'ouverte', 'droite': 'ouverte'};
+
+  String? _agentMode;
+
+  @override
+  Future<AgentStatus> fetchAgentStatus() async =>
+      AgentStatus(active: _agentMode != null, mode: _agentMode, modes: AgentStatus.defaultModes);
+
+  @override
+  Future<AgentStatus> startAgent(String mode) async {
+    await Future.delayed(const Duration(milliseconds: 500));
+    _agentMode = mode;
+    return fetchAgentStatus();
+  }
+
+  @override
+  Future<AgentStatus> stopAgent() async {
+    await Future.delayed(const Duration(milliseconds: 800));
+    _agentMode = null;
+    return fetchAgentStatus();
+  }
 
   @override
   Future<Map<String, String?>> fetchGripperStates() async {

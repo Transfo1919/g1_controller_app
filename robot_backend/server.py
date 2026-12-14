@@ -184,6 +184,84 @@ async def commander_pince(cote: str, action: str):
     return _lire_etats(rep)
 
 
+# --- Agent vocal G1 i-interim (main.py) -------------------------------------
+# Lancé uniquement à la demande depuis l'app (jamais au démarrage), un seul à la
+# fois : micro et haut-parleur ne se partagent pas. Un agent lancé à la main en
+# SSH est aussi reconnu (recherche du processus), et peut être arrêté d'ici.
+AGENT_MAIN = os.environ.get("G1_AGENT_MAIN", "/home/unitree/g1_agent_interim/main.py")
+AGENT_CWD = os.environ.get("G1_AGENT_CWD", "/home/unitree/unitree_sdk2_python")
+AGENT_LOG = Path(os.environ.get("G1_AGENT_LOG", "/tmp/g1_agent.log"))
+AGENT_MODES = {"iinterim": "Agence i-interim", "cdg": "Terminal 2F CDG", "daneel": "Interprète fr / zh"}
+_agent_lock = asyncio.Lock()
+
+
+def _agent_en_cours() -> Optional[dict]:
+    """Processus main.py de l'agent s'il tourne : {"pid", "mode"} (mode None si non précisé)."""
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            args = (d / "cmdline").read_bytes().decode(errors="replace").split("\0")
+        except OSError:
+            continue
+        if not any(a == AGENT_MAIN or a.endswith("g1_agent_interim/main.py") for a in args):
+            continue
+        mode = args[args.index("--mode") + 1] if "--mode" in args[:-1] else None
+        return {"pid": int(d.name), "mode": mode}
+    return None
+
+
+def _etat_agent() -> dict:
+    p = _agent_en_cours()
+    return {"actif": p is not None, "mode": p["mode"] if p else None, "pid": p["pid"] if p else None,
+            "modes": AGENT_MODES}
+
+
+@app.get("/agent")
+def etat_agent():
+    return _etat_agent()
+
+
+@app.post("/agent/lancer/{mode}")
+async def lancer_agent(mode: str):
+    if mode not in AGENT_MODES:
+        raise HTTPException(status_code=404, detail=f"mode inconnu, attendu : {', '.join(AGENT_MODES)}")
+    async with _agent_lock:
+        p = _agent_en_cours()
+        if p:
+            raise HTTPException(status_code=409, detail=f"l'agent tourne déjà (mode {p['mode']}), arrêtez-le d'abord")
+        log = open(AGENT_LOG, "ab")
+        await asyncio.create_subprocess_exec(
+            PYTHON_BIN, AGENT_MAIN, "--mode", mode, cwd=AGENT_CWD,
+            stdout=log, stderr=asyncio.subprocess.STDOUT, start_new_session=True,
+        )
+        log.close()
+        for _ in range(20):                      # le processus apparaît en quelques dixièmes de seconde
+            if _agent_en_cours():
+                break
+            await asyncio.sleep(0.1)
+    return _etat_agent()
+
+
+@app.post("/agent/arreter")
+async def arreter_agent():
+    """Ctrl+C (SIGINT) pour un arrêt propre, puis SIGTERM si l'agent ne s'est pas arrêté en 8 s."""
+    async with _agent_lock:
+        p = _agent_en_cours()
+        if not p:
+            return _etat_agent()
+        for sig, attente in ((signal.SIGINT, 8.0), (signal.SIGTERM, 4.0)):
+            try:
+                os.kill(p["pid"], sig)
+            except ProcessLookupError:
+                break
+            for _ in range(int(attente * 10)):
+                if not _agent_en_cours():
+                    return _etat_agent()
+                await asyncio.sleep(0.1)
+    return _etat_agent()
+
+
 @app.get("/sdk_actions")
 def list_sdk_actions():
     """Actions prédéfinies LocoClient — liste fixe (pas scannée sur
