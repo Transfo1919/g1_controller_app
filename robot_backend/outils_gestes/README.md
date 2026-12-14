@@ -1,0 +1,39 @@
+# Outils gestes
+
+Deux scripts pour préparer et contrôler les gestes de bras joués par `play_motion.py`.
+
+## retarget_bras_mocap.py
+
+Convertit un fichier mocap brut (liste de frames `{os: [position, rotation]}`, squelette Mixamo, comme dans `video2robt/`) en fichier GMR `dof_pos (N, 29)` lisible par `play_motion.py`.
+
+L'IK porte uniquement sur les 14 DoF des bras, en position :
+- coude, poignet et main suivent les directions humaines, ramenées aux longueurs du G1 ;
+- bras gardés à au moins 4 cm du torse et de l'autre bras ;
+- jambes et taille à zéro, puisqu'elles ne sont jamais pilotées.
+
+```bash
+python retarget_bras_mocap.py "Salute.pkl" "Salute_gmr.pkl" 30 --xml chemin/g1_mocap_29dof.xml
+```
+
+`--lissage 9` lisse davantage quand l'évitement de collision crée un à-coup. C'est le réglage utilisé pour Arm Stretching.
+
+## verifier_gestes.py
+
+Passe en revue tous les `.pkl` d'un dossier de gestes, une catégorie par sous-dossier comme dans `server.py`. Il les évalue comme le robot les joue : bras seuls, jambes et taille au contrôleur d'équilibre.
+
+```bash
+python verifier_gestes.py chemin/g1_motions_validated verification --xml chemin/g1_mocap_29dof.xml
+```
+
+Il produit `verification/RAPPORT.md`, un tableau trié du plus grave au plus sûr :
+- lisibilité du fichier ;
+- vitesse maximale des bras ;
+- distance minimale entre bras, torse et jambes ;
+- dépassement des butées ;
+- amplitude ignorée côté jambes et taille.
+
+Pour chaque geste, il produit aussi une planche `verification/planches/<catégorie>/<geste>.png` : le G1 à 5 instants, et au-dessus la source mocap quand elle existe.
+
+## Modèle
+
+Les deux scripts utilisent le modèle `g1_mocap_29dof.xml` et ses meshes, fournis par GMR dans `assets/unitree_g1`. Ils ne sont pas copiés ici à cause de leur taille. Dépendances : `mujoco`, `numpy`, `matplotlib`.
