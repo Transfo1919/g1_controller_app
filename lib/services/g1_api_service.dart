@@ -31,6 +31,11 @@ abstract class G1ApiService {
   Future<void> playGesture(String gestureId);
   Future<void> playHandGesture(String name, {String? side}); // side: null=deux mains, "left"/"right"=une main
   Future<List<String>> fetchHandGestureNames(); // liste réelle depuis gestes_mains.pkl
+  /// Pinces (servos sur Arduino, via la Thor). Clés "gauche" et "droite",
+  /// valeurs "ouverte" ou "fermee" (null si inconnu).
+  Future<Map<String, String?>> fetchGripperStates();
+  /// Ouvre ou ferme une pince (side : "gauche" ou "droite"). Rend l'état réel des deux.
+  Future<Map<String, String?>> setGripper(String side, {required bool close});
   Future<PreviewStatus> fetchPreviewStatus(String category, String pklFilename, {String camera = 'trois_quarts'});
   Future<void> requestPreviewGeneration(String category, String pklFilename, {String camera = 'trois_quarts'});
   /// URL absolue de la vidéo une fois prête (null si pas de backend, ex: mode démo).
@@ -183,6 +188,33 @@ class _LiveG1ApiService implements G1ApiService {
     return data.cast<String>();
   }
 
+  Map<String, String?> _gripperStates(http.Response res) {
+    if (res.statusCode != 200) {
+      String detail = res.body;
+      try {
+        detail = (jsonDecode(res.body) as Map<String, dynamic>)['detail']?.toString() ?? res.body;
+      } catch (_) {}
+      throw Exception('Pinces : $detail');
+    }
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    return {for (final e in data.entries) e.key: e.value as String?};
+  }
+
+  @override
+  Future<Map<String, String?>> fetchGripperStates() async {
+    final res = await http.get(Uri.parse('http://$host:$port/pinces')).timeout(const Duration(seconds: 8));
+    return _gripperStates(res);
+  }
+
+  @override
+  Future<Map<String, String?>> setGripper(String side, {required bool close}) async {
+    final action = close ? 'fermer' : 'ouvrir';
+    final res = await http
+        .post(Uri.parse('http://$host:$port/pinces/$side/$action'))
+        .timeout(const Duration(seconds: 12));
+    return _gripperStates(res);
+  }
+
   @override
   Future<void> emergencyStop() async => _send({'type': 'emergency_stop'});
 
@@ -319,6 +351,21 @@ class _DemoG1ApiService implements G1ApiService {
       'ouverte100', 'ouverte70', 'ouverte30', 'fermé', 'fermé_pouce_lever',
       'pointe', 'en_v', 'insulte', 'telephone', 'spiderman', 'karate', 'pince', 'puit',
     ];
+  }
+
+  final Map<String, String?> _grippers = {'gauche': 'ouverte', 'droite': 'ouverte'};
+
+  @override
+  Future<Map<String, String?>> fetchGripperStates() async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    return Map.of(_grippers);
+  }
+
+  @override
+  Future<Map<String, String?>> setGripper(String side, {required bool close}) async {
+    await Future.delayed(const Duration(milliseconds: 600)); // ~0,6 s comme le vrai servo
+    _grippers[side] = close ? 'fermee' : 'ouverte';
+    return Map.of(_grippers);
   }
 
   @override

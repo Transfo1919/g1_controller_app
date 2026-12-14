@@ -18,10 +18,37 @@ class _HandsScreenState extends State<HandsScreen> {
   String? _runningGesture;
   String? _target; // null = deux mains, "left", "right"
 
+  // Pinces (servos sur Arduino, via la Thor) : "ouverte" / "fermee" / null = inconnu.
+  Map<String, String?> _grippers = {'gauche': null, 'droite': null};
+  String? _gripperBusy; // côté en cours de commande
+  String? _gripperError;
+
   @override
   void initState() {
     super.initState();
     _future = widget.api.fetchHandGestureNames();
+    _refreshGrippers();
+  }
+
+  Future<void> _refreshGrippers() async {
+    try {
+      final states = await widget.api.fetchGripperStates();
+      if (mounted) setState(() { _grippers = states; _gripperError = null; });
+    } catch (e) {
+      if (mounted) setState(() => _gripperError = e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _setGripper(String side, bool close) async {
+    setState(() { _gripperBusy = side; _gripperError = null; });
+    try {
+      final states = await widget.api.setGripper(side, close: close);
+      if (mounted) setState(() => _grippers = states);
+    } catch (e) {
+      if (mounted) setState(() => _gripperError = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _gripperBusy = null);
+    }
   }
 
   Future<void> _trigger(String name) async {
@@ -129,7 +156,7 @@ class _HandsScreenState extends State<HandsScreen> {
               );
             }
             return SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               sliver: SliverGrid(
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 5,
@@ -156,7 +183,158 @@ class _HandsScreenState extends State<HandsScreen> {
             );
           },
         ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 100),
+          sliver: SliverToBoxAdapter(
+            child: _GripperPanel(
+              states: _grippers,
+              busySide: _gripperBusy,
+              error: _gripperError,
+              enabled: connected,
+              onSet: _setGripper,
+              onRefresh: _refreshGrippers,
+            ),
+          ),
+        ),
       ],
+    );
+  }
+}
+
+/// Volet Pince : une ligne par pince, ON = serrée, OFF = ouverte.
+/// Chaque commande demande un état précis au robot (pas une bascule) et
+/// affiche l'état réel renvoyé.
+class _GripperPanel extends StatelessWidget {
+  final Map<String, String?> states;
+  final String? busySide;
+  final String? error;
+  final bool enabled;
+  final void Function(String side, bool close) onSet;
+  final VoidCallback onRefresh;
+
+  const _GripperPanel({
+    required this.states,
+    required this.busySide,
+    required this.error,
+    required this.enabled,
+    required this.onSet,
+    required this.onRefresh,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(child: SectionEyebrow('Pince')),
+            IconButton(
+              tooltip: 'Relire l\'état',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.refresh, size: 18, color: AppColors.textSecondary),
+              onPressed: busySide == null ? onRefresh : null,
+            ),
+          ],
+        ),
+        const Text('ON = serrée · OFF = ouverte',
+            style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+        const SizedBox(height: 10),
+        for (final side in const ['gauche', 'droite']) ...[
+          _GripperRow(
+            label: side == 'gauche' ? 'Gauche' : 'Droite',
+            state: states[side],
+            busy: busySide == side,
+            enabled: enabled && busySide == null,
+            onOn: () => onSet(side, true),
+            onOff: () => onSet(side, false),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (error != null)
+          Text(error!, style: const TextStyle(fontSize: 11, color: AppColors.danger)),
+      ],
+    );
+  }
+}
+
+class _GripperRow extends StatelessWidget {
+  final String label;
+  final String? state; // "ouverte", "fermee", null
+  final bool busy;
+  final bool enabled;
+  final VoidCallback onOn;
+  final VoidCallback onOff;
+
+  const _GripperRow({
+    required this.label,
+    required this.state,
+    required this.busy,
+    required this.enabled,
+    required this.onOn,
+    required this.onOff,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final on = state == 'fermee';
+    final off = state == 'ouverte';
+    Widget bouton(String texte, bool actif, VoidCallback onTap) {
+      return Expanded(
+        child: GestureDetector(
+          onTap: enabled ? onTap : null,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(
+              color: actif ? AppColors.accent.withValues(alpha: 0.18) : AppColors.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: actif ? AppColors.accent : AppColors.border),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              texte,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: !enabled
+                    ? AppColors.textDim
+                    : (actif ? AppColors.accent : AppColors.textPrimary),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 92,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  busy
+                      ? const SizedBox(
+                          width: 12, height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent))
+                      : Text(
+                          on ? 'serrée' : (off ? 'ouverte' : 'état inconnu'),
+                          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                        ),
+                ],
+              ),
+            ),
+            bouton('ON', on, onOn),
+            const SizedBox(width: 8),
+            bouton('OFF', off, onOff),
+          ],
+        ),
+      ),
     );
   }
 }

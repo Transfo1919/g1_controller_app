@@ -134,6 +134,56 @@ def list_hand_gestures():
         return []
 
 
+# --- Pinces (servos MG996R) -------------------------------------------------
+# Les pinces remplacent les mains Inspire. Elles sont pilotées par un Arduino
+# branché en USB sur la Thor ; seul ~/pince/pince_service.py (Thor, port 8610)
+# parle à la carte. Ici on ne fait que relayer, en demandant un état précis
+# (ouvrir / fermer) plutôt qu'une bascule, pour ne jamais supposer l'état actuel.
+PINCE_URL = os.environ.get("G1_PINCE_URL", "http://192.168.123.166:8610")
+_ETATS_PINCE = {"OPEN": "ouverte", "CLOSED": "fermee"}
+
+
+def _appel_pince(chemin: str) -> str:
+    import urllib.error
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"{PINCE_URL}{chemin}", timeout=6) as r:
+            return r.read().decode(errors="replace").strip()
+    except urllib.error.HTTPError as e:
+        raise HTTPException(status_code=503, detail=e.read().decode(errors="replace").strip())
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"service des pinces injoignable sur la Thor ({e})")
+
+
+def _lire_etats(reponse: str) -> dict:
+    """"G OPEN D CLOSED" ou "G OPEN" -> {"gauche": "ouverte", "droite": "fermee"}"""
+    mots, etats = reponse.split(), {}
+    for cote, nom in (("G", "gauche"), ("D", "droite")):
+        if cote in mots and mots.index(cote) + 1 < len(mots):
+            etats[nom] = _ETATS_PINCE.get(mots[mots.index(cote) + 1])
+    if not etats:
+        raise HTTPException(status_code=503, detail=f"réponse inattendue de l'Arduino : {reponse!r}")
+    return etats
+
+
+@app.get("/pinces")
+async def etat_pinces():
+    """État des deux pinces, sans les bouger."""
+    rep = await asyncio.get_event_loop().run_in_executor(None, _appel_pince, "/pinces")
+    return _lire_etats(rep)
+
+
+@app.post("/pinces/{cote}/{action}")
+async def commander_pince(cote: str, action: str):
+    """cote : gauche | droite ; action : ouvrir | fermer. Rend l'état réel des pinces."""
+    if cote not in ("gauche", "droite") or action not in ("ouvrir", "fermer"):
+        raise HTTPException(status_code=404, detail="attendu /pinces/gauche|droite/ouvrir|fermer")
+    loop = asyncio.get_event_loop()
+    await loop.run_in_executor(None, _appel_pince, f"/pince/{cote}/{action}")
+    rep = await loop.run_in_executor(None, _appel_pince, "/pinces")
+    return _lire_etats(rep)
+
+
 @app.get("/sdk_actions")
 def list_sdk_actions():
     """Actions prédéfinies LocoClient — liste fixe (pas scannée sur
