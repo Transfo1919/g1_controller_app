@@ -1,0 +1,14 @@
+# Service utilisateur de la Thor : ~/.config/systemd/user/g1-cam-app.service
+# Les caméras ne sont ouvertes que pendant que l'app les regarde.
+[Unit]
+Description=G1 cameras pour l'app G1 controller (flux MJPEG a la demande, port 8620)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/g1_vision_venv/bin/python3 -u %h/cam_service/cam_service.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -10,6 +10,7 @@ import '../models/gesture.dart';
 import '../models/preview_status.dart';
 import '../models/arm_gesture.dart';
 import '../models/agent_status.dart';
+import '../models/camera_info.dart';
 
 /// Client vers l'API custom (Couche 2 : FastAPI/WebSocket) qui tourne sur
 /// le PC de développement embarqué du G1. Ne contient AUCUNE logique
@@ -48,9 +49,10 @@ abstract class G1ApiService {
   Future<List<ArmGesture>> fetchArmGestures();
   Future<void> playArmGesture(String name);
   Future<void> releaseArmGesture(); // débloque "mains_levees"
-  /// URL du flux MJPEG de vision_server.py (port 8080 fixe, séparé de
-  /// notre API — lancé à la demande par l'utilisateur, pas un service
-  /// permanent). camera: "ugreen" ou "realsense". Null en mode démo.
+  /// Caméras du robot (toutes sur la Thor), avec leur état branchée ou non.
+  Future<List<CameraInfo>> fetchCameras();
+  /// URL du flux MJPEG d'une caméra, par son nom fixe (ugreen, realsense,
+  /// nez, main_gauche, main_droite). Null en mode démo.
   String? visionStreamUrl(String camera);
   Future<void> emergencyStop();
   Future<void> setArmsEnabled(bool enabled);
@@ -188,9 +190,19 @@ class _LiveG1ApiService implements G1ApiService {
   }
 
   @override
+  Future<List<CameraInfo>> fetchCameras() async {
+    final res = await http.get(Uri.parse('http://$host:$port/camera/status'))
+        .timeout(const Duration(seconds: 6));
+    if (res.statusCode != 200) {
+      throw Exception('Caméras : le serveur a répondu ${res.statusCode}');
+    }
+    final List<dynamic> data = jsonDecode(res.body) as List<dynamic>;
+    return data.map((e) => CameraInfo.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  @override
   String? visionStreamUrl(String camera) {
-    // Notre propre backend (port principal, plus vision_server.py séparé)
-    // — flux léger UGREEN/RealSense sans YOLO, voir simple_camera.py.
+    // Relayé par server.py depuis le service caméras de la Thor.
     return 'http://$host:$port/camera/stream?source=$camera';
   }
 
@@ -482,6 +494,15 @@ class _DemoG1ApiService implements G1ApiService {
 
   @override
   String? visionStreamUrl(String camera) => null;
+
+  @override
+  Future<List<CameraInfo>> fetchCameras() async => const [
+        CameraInfo(name: 'ugreen', label: 'Tête (table)', plugged: true),
+        CameraInfo(name: 'realsense', label: 'RealSense', plugged: true),
+        CameraInfo(name: 'nez', label: 'Nez', plugged: false),
+        CameraInfo(name: 'main_gauche', label: 'Main gauche', plugged: false),
+        CameraInfo(name: 'main_droite', label: 'Main droite', plugged: false),
+      ];
 
   @override
   Future<void> emergencyStop() async {}

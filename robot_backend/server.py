@@ -30,7 +30,6 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.responses import FileResponse
 
 import hands_bridge
-import simple_camera
 
 app = FastAPI(title="G1 Controller API")
 
@@ -387,19 +386,49 @@ def list_arm_gestures():
             for n in sorted(ACTION_MAP.keys())]
 
 
+# --- Caméras ------------------------------------------------------------------
+# Toutes les caméras (ugreen, RealSense, nez, mains) sont branchées sur la Thor.
+# Le service ~/cam_service/cam_service.py y diffuse chacune en MJPEG à la
+# demande (port 8620) ; ici on ne fait que relayer vers l'app.
+CAMERAS_URL = os.environ.get("G1_CAMERAS_URL", "http://192.168.123.166:8620")
+
+
 @app.get("/camera/status")
 def camera_status():
-    return simple_camera.status()
+    """[{"nom", "libelle", "branchee", "active"}] tel que la Thor le voit."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"{CAMERAS_URL}/cameras", timeout=4) as r:
+            return json.loads(r.read())
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"service caméras injoignable sur la Thor ({e})")
 
 
 @app.get("/camera/stream")
 def camera_stream(source: str):
-    if source not in ("ugreen", "realsense"):
-        raise HTTPException(status_code=400, detail="source doit être 'ugreen' ou 'realsense'")
-    return StreamingResponse(
-        simple_camera.mjpeg_generator(source),
-        media_type="multipart/x-mixed-replace; boundary=frame",
-    )
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    try:
+        r = urllib.request.urlopen(f"{CAMERAS_URL}/flux/{urllib.parse.quote(source)}", timeout=6)
+    except urllib.error.HTTPError as e:
+        raise HTTPException(status_code=e.code, detail=e.read().decode(errors="replace"))
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"service caméras injoignable sur la Thor ({e})")
+
+    def relais():
+        # L'app qui part ferme ce générateur, ce qui ferme la connexion vers
+        # la Thor : la caméra y est alors relâchée.
+        try:
+            while True:
+                bloc = r.read1(65536)
+                if not bloc:
+                    break
+                yield bloc
+        finally:
+            r.close()
+
+    return StreamingResponse(relais(), media_type=r.headers.get("Content-Type"))
 
 
 @app.get("/health")
@@ -441,7 +470,8 @@ async def _startup():
     seule fois, pour toute la durée de vie du serveur — pas un
     subprocess par requête."""
     asyncio.create_task(_telemetry_reader_loop())
-    asyncio.create_task(_realsense_capture_loop())
+    # realsense_capture.py n'est plus lancé : la RealSense est sur la Thor,
+    # servie par /camera/stream comme les autres caméras.
     hands_bridge.start()
 
 

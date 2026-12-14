@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import '../models/camera_info.dart';
 import '../models/g1_joints.dart';
 import '../models/hand_state.dart';
 import '../models/robot_state.dart';
 import '../services/g1_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/connection_pulse.dart';
+import '../widgets/mjpeg_view.dart';
 
 class DashboardScreen extends StatelessWidget {
   final G1ApiService api;
@@ -51,6 +53,8 @@ class DashboardScreen extends StatelessWidget {
                 highlight: state.armsEnabled,
                 fullWidth: true,
               ),
+              const SizedBox(height: 12),
+              _CamerasCard(api: api),
               const SizedBox(height: 24),
               const SectionEyebrow('Articulations des bras (14 DoF)'),
               const SizedBox(height: 10),
@@ -458,6 +462,103 @@ class _HandCard extends StatelessWidget {
                     ],
                   ),
                 )),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Caméras du robot (toutes sur la Thor). Aucune n'est affichée par défaut :
+/// le flux ne tourne que quand on en choisit une, et s'arrête quand on la
+/// referme (la Thor relâche alors la caméra).
+class _CamerasCard extends StatefulWidget {
+  final G1ApiService api;
+  const _CamerasCard({required this.api});
+
+  @override
+  State<_CamerasCard> createState() => _CamerasCardState();
+}
+
+class _CamerasCardState extends State<_CamerasCard> {
+  List<CameraInfo>? _cameras;
+  String? _error;
+  String? _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final cams = await widget.api.fetchCameras();
+      if (!mounted) return;
+      setState(() => _cameras = cams);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = _selected == null ? null : widget.api.visionStreamUrl(_selected!);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(child: SectionEyebrow('Caméras')),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Actualiser',
+                  icon: const Icon(Icons.refresh, size: 18, color: AppColors.textSecondary),
+                  onPressed: _load,
+                ),
+              ],
+            ),
+            if (_error != null)
+              Text(_error!, style: const TextStyle(color: AppColors.danger, fontSize: 12))
+            else if (_cameras == null)
+              const LinearProgressIndicator(minHeight: 2)
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final c in _cameras!)
+                    ChoiceChip(
+                      label: Text(c.plugged ? c.label : '${c.label} (débranchée)'),
+                      selected: _selected == c.name,
+                      onSelected: c.plugged
+                          ? (on) => setState(() => _selected = on ? c.name : null)
+                          : null,
+                    ),
+                ],
+              ),
+            if (_selected != null) ...[
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: AspectRatio(
+                  aspectRatio: 4 / 3,
+                  child: Container(
+                    color: AppColors.bg,
+                    child: url == null
+                        ? const Center(
+                            child: Text('Pas de flux en mode démo',
+                                style: TextStyle(color: AppColors.textDim, fontSize: 12)),
+                          )
+                        : MjpegView(url: url, fit: BoxFit.contain),
+                  ),
+                ),
+              ),
             ],
           ],
         ),
