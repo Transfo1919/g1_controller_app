@@ -8,7 +8,7 @@ Le sketch Arduino (`~/pince/pince_g1_serrage.ino`) n'est pas modifié : il ne co
 
 | Route | Effet |
 |---|---|
-| `GET /pince/gauche`, `/pince/droite` | bascule (téléopération Quest, inchangé) |
+| `GET /pince/gauche`, `/pince/droite` | bascule (route d'origine, inchangée) |
 | `GET /pince/<main>/ouvrir`, `/pince/<main>/fermer` | met la pince dans l'état voulu |
 | `GET /pinces` | état connu des deux pinces, sans bouger : `G OPEN D UNKNOWN` |
 | `GET /etat` | `ok <port>` si l'Arduino est présent |
