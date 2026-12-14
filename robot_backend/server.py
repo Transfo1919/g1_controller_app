@@ -443,8 +443,8 @@ async def _handle_command(msg: dict, websocket: WebSocket):
                 await websocket.send_text(json.dumps({
                     "type": "play_gesture_result", "gesture_id": rel_path, "status": "en cours",
                 }))
-                # Bras (et taille) uniquement : les jambes restent toujours au
-                # contrôleur d'équilibre embarqué (mode jambes supprimé le 2026-12-14).
+                # Bras uniquement : les jambes et la taille restent toujours au
+                # contrôleur d'équilibre embarqué (jambes et taille retirées le 2026-12-14).
                 cmd = [PYTHON_BIN, "play_motion.py", rel_path]
                 proc = await asyncio.create_subprocess_exec(
                     *cmd,

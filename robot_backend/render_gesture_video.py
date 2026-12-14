@@ -1,7 +1,7 @@
 """
 render_gesture_video.py — Génère une vidéo MuJoCo d'un geste .pkl.
 
-Ne pilote QUE bras + taille dans le rendu, jamais les jambes — exactement
+Ne pilote QUE les bras dans le rendu, jamais les jambes ni la taille — exactement
 comme play_motion.py sur le robot réel (sport mode gardé, jambes toujours
 laissées au contrôleur d'équilibre embarqué). Un rendu qui ferait bouger
 les jambes mentirait sur ce qui va vraiment se passer sur le G1.
@@ -37,13 +37,13 @@ XML_PATH = str(Path(__file__).parent / "g1_model" / "g1_mocap_29dof_with_hands.x
 # qpos_adr des 29 DoF corps, dans l'ordre G1_29_JointIndex (colonnes du
 # .pkl) -> confirmé par list_joints.py le 2026-08-17, pas calculé par offset.
 QPOS_ADR = [
-    7, 8, 9, 10, 11, 12,          # jambe gauche — jamais écrite (voir IDX_JAMBES plus bas)
+    7, 8, 9, 10, 11, 12,          # jambe gauche — jamais écrite (voir IDX_IGNORES plus bas)
     13, 14, 15, 16, 17, 18,       # jambe droite — idem
-    19, 20, 21,                   # taille yaw/roll/pitch
+    19, 20, 21,                   # taille yaw/roll/pitch — jamais écrite non plus (2026-12-14)
     22, 23, 24, 25, 26, 27, 28,   # bras gauche (épaule pitch/roll/yaw, coude, poignet roll/pitch/yaw)
     36, 37, 38, 39, 40, 41, 42,   # bras droit — décalé après la main gauche (qpos 29-35) dans le XML
 ]
-IDX_JAMBES = range(0, 12)  # indices dans QPOS_ADR/dof_pos à IGNORER (jambes jamais pilotées)
+IDX_IGNORES = range(0, 15)  # indices dans QPOS_ADR/dof_pos à IGNORER : jambes et taille, jamais pilotées
 
 WIDTH, HEIGHT = 480, 640  # vertical, cohérent avec les vignettes de l'app (96x128)
 FPS_RENDU = 24
@@ -111,7 +111,7 @@ def main():
     frames = []
     for i in range(0, len(q), step):
         for j, adr in enumerate(QPOS_ADR):
-            if j in IDX_JAMBES:
+            if j in IDX_IGNORES:
                 continue  # jambes : jamais écrites, restent à la pose de repos
             mj_data.qpos[adr] = q[i, j]
         mujoco.mj_forward(model, mj_data)

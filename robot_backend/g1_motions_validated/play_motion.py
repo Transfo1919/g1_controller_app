@@ -1,5 +1,5 @@
 """
-play_motion.py — Rejoue un mouvement GMR retargeté sur le G1, BRAS (+ TAILLE), SPORT MODE GARDÉ.
+play_motion.py — Rejoue un mouvement GMR retargeté sur le G1, BRAS UNIQUEMENT, SPORT MODE GARDÉ.
 
     python3.8 play_motion.py video2robt/victory_pose.pkl --dry-run   # analyse, n'envoie rien
     python3.8 play_motion.py video2robt/victory_pose.pkl             # exécute
@@ -8,21 +8,13 @@ POURQUOI JAMAIS LES JAMBES
     En sport mode, le contrôleur d'équilibre embarqué pilote les jambes. Publier un
     lowcmd corps entier (`rt/lowcmd`) entre en conflit avec lui et provoque des
     tremblements. On passe donc par `rt/arm_sdk`, qui mélange les consignes avec
-    l'équilibre : les jambes restent TOUJOURS au contrôleur embarqué, quel que soit
-    --taille. Les DoF 0-11 du fichier sont donc toujours ignorés.
+    l'équilibre : les jambes restent TOUJOURS au contrôleur embarqué, et les DoF 0-11
+    du fichier sont toujours ignorés.
 
-JAMBES : jamais pilotées (mode --jambes=on retiré le 2026-12-14)
-    Le mode corps entier, qui sortait du sport mode et coupait l'équilibre, a été
-    supprimé : seuls les bras et la taille sont joués, toujours en sport mode.
-
-TAILLE (2026-08-05) : jouable en sport mode, comme les bras
-    L'exemple officiel Unitree (unitree_sdk2_python/example/g1/high_level/
-    g1_arm7_sdk_dds_example.py, lignes 97-100) inclut WaistYaw/Roll/Pitch dans le même
-    tableau de joints publiés sur `rt/arm_sdk` que les bras — donc la taille se pilote
-    SANS sortir du sport mode. G1_29_ArmController (unitree_lerobot) ne l'expose pas ;
-    waist_controller.py le fait via une sous-classe. --taille=auto (défaut) l'active si
-    le fichier a une amplitude de taille > SEUIL_TAILLE, sinon la taille reste ignorée
-    comme avant, --taille=on/off force le choix.
+JAMBES ET TAILLE : jamais pilotées (2026-12-14)
+    Le mode corps entier (--jambes=on) et le pilotage de la taille (--taille) ont été
+    supprimés : seuls les bras sont joués. Les DoF 0-14 du fichier (jambes et taille)
+    sont ignorés, la taille reste au contrôleur d'origine.
 
 FORMAT ATTENDU
     dict avec 'fps', 'num_frames', 'dof_pos' (N, 29) — sortie GMR pour unitree_g1 29 DoF.
@@ -40,7 +32,7 @@ SUIVI DE TRAJECTOIRE (constaté 2026-08-05, victory_pose.pkl)
     compensation de gravité) est trop mou pour suivre un geste ample et rapide : le
     coude accusait 52,6° de retard au pic. --kp-epaule/--kd-epaule (défaut 250/5, cf.
     KP_EPAULE_DEFAUT) ramènent ça à 15,7°, sans oscillation constatée. Seuls épaule et
-    coude sont concernés — poignets, jambes et taille gardent le réglage d'origine.
+    coude sont concernés — poignets gardent le réglage d'origine.
     Le script enregistre et affiche l'écart réel commandé-vs-atteint après chaque lecture.
 """
 
@@ -63,9 +55,7 @@ NOMS_BRAS = ["L_sh_pitch", "L_sh_roll", "L_sh_yaw", "L_elbow", "L_wr_roll", "L_w
              "R_wr_pitch", "R_wr_yaw"]
 NOMS_TAILLE = ["yaw", "roll", "pitch"]
 
-# Amplitude au-delà de laquelle un fichier est jugé "utiliser vraiment la taille"
-# (--taille=auto). En dessous, c'est du bruit de retargeting comme sur victory_pose.pkl
-# (0,09 rad de taille, sans intention du geste filmé).
+# Amplitude de taille au-delà de laquelle l'analyse signale qu'elle est ignorée.
 SEUIL_TAILLE = 0.15
 
 
@@ -121,14 +111,7 @@ def analyser(d, q):
             print(f"     {nom:<12} {col.min():+.3f} -> {col.max():+.3f}   amplitude {a:.3f}")
 
     if amp_taille > SEUIL_TAILLE:
-        print(f"  taille : amplitude {amp_taille:.3f} rad (> seuil {SEUIL_TAILLE}) — "
-              f"jouable avec --taille=auto (défaut) ou --taille=on")
-        for i, nom in enumerate(NOMS_TAILLE):
-            col = q[:, 12 + i]
-            print(f"     {nom:<6} {col.min():+.3f} -> {col.max():+.3f}   "
-                  f"amplitude {amp[IDX_TAILLE][i]:.3f}")
-    else:
-        print(f"  taille : quasi statique ({amp_taille:.3f} rad), ignorée par défaut")
+        print(f"  ⚠ amplitude taille ignorée (taille jamais pilotée) : {amp_taille:.3f} rad")
 
     if amp[IDX_JAMBES].max() > 0.35:
         print(f"  ⚠ amplitude jambes ignorée (TOUJOURS, sport mode) : "
@@ -136,7 +119,7 @@ def analyser(d, q):
     else:
         print(f"  ✓ jambes quasi statiques ({amp[IDX_JAMBES].max():.3f} rad), "
               f"rien de significatif ignoré de ce côté")
-    return fps, amp_taille > SEUIL_TAILLE
+    return fps
 
 
 KP_EPAULE_DEFAUT, KD_EPAULE_DEFAUT = 250.0, 5.0
@@ -147,41 +130,14 @@ KP_EPAULE_DEFAUT, KD_EPAULE_DEFAUT = 250.0, 5.0
 # sans oscillation aux trois réglages. 250/5 retenu comme défaut du script.
 
 
-def jouer(q, fps, ramp, maintien, kp_epaule=KP_EPAULE_DEFAUT, kd_epaule=KD_EPAULE_DEFAUT,
-          utiliser_taille=False, kp_taille=None, kd_taille=None, utiliser_bras=True):
-    """kp_epaule/kd_epaule : gain épaule+coude uniquement (pas les poignets).
-
-    utiliser_taille : si True, pilote aussi yaw/roll/pitch de taille via arm_sdk (voir
-    waist_controller.py). Sinon la taille reste au contrôleur d'origine (verrouillée sur
-    sa position de départ), comme les jambes en permanence.
-
-    utiliser_bras : si False, les bras ne sont JAMAIS commandés — gelés sur leur position
-    RÉELLE mesurée au lancement (pas une valeur du fichier, qui imposerait quand même une
-    rampe à l'ouverture/fermeture). Sert quand le mouvement des bras du fichier est du
-    bruit de retargeting et qu'on ne veut jouer que la taille (ou les jambes, jamais
-    pilotées ici de toute façon).
-    """
+def jouer(q, fps, ramp, maintien, kp_epaule=KP_EPAULE_DEFAUT, kd_epaule=KD_EPAULE_DEFAUT):
+    """Rejoue les bras seuls. kp_epaule/kd_epaule : gain épaule+coude uniquement (pas les poignets)."""
     from unitree_lerobot.eval_robot.robot_control.robot_arm import G1_29_JointIndex
 
     bras = q[:, IDX_BRAS]
-    taille = q[:, IDX_TAILLE] if utiliser_taille else None
 
-    if utiliser_taille:
-        from waist_controller import G1_29_ArmWaistController
-        ctrl = G1_29_ArmWaistController(motion_mode=True)
-        if kp_taille is not None or kd_taille is not None:
-            for id in (G1_29_JointIndex.kWaistYaw, G1_29_JointIndex.kWaistRoll,
-                      G1_29_JointIndex.kWaistPitch):
-                if kp_taille is not None:
-                    ctrl.msg.motor_cmd[id].kp = kp_taille
-                if kd_taille is not None:
-                    ctrl.msg.motor_cmd[id].kd = kd_taille
-            print(f"  gain taille : kp={kp_taille if kp_taille is not None else ctrl.kp_high} "
-                  f"kd={kd_taille if kd_taille is not None else ctrl.kd_high} "
-                  f"(défaut hérité kp={ctrl.kp_high} kd={ctrl.kd_high})")
-    else:
-        from unitree_lerobot.eval_robot.robot_control.robot_arm import G1_29_ArmController
-        ctrl = G1_29_ArmController(motion_mode=True)
+    from unitree_lerobot.eval_robot.robot_control.robot_arm import G1_29_ArmController
+    ctrl = G1_29_ArmController(motion_mode=True)
 
     if kp_epaule is not None or kd_epaule is not None:
         epaule_coude = [G1_29_JointIndex.kLeftShoulderPitch, G1_29_JointIndex.kLeftShoulderRoll,
@@ -207,97 +163,51 @@ def jouer(q, fps, ramp, maintien, kp_epaule=KP_EPAULE_DEFAUT, kd_epaule=KD_EPAUL
         raise RuntimeError("aucun lowstate reçu — le robot est-il allumé et sur le bon réseau ?")
 
     depart = ctrl.get_current_dual_arm_q()
-    depart_taille = ctrl.get_current_waist_q() if utiliser_taille else None
 
-    if not utiliser_bras:
-        # Geler MAINTENANT, avant toute autre chose : entre la construction du
-        # contrôleur et ce point, le poids arm_sdk est déjà à 1 et publie q_target=0
-        # (valeur par défaut de G1_29_ArmController) si on ne fixe rien — ce serait un
-        # saut brutal vers une pose bras-le-long-du-corps. On fige donc sur `depart`.
-        ctrl.ctrl_dual_arm(depart, np.zeros(14))
-        print(f"  bras désactivés : gelés sur la position réelle mesurée")
-
-    ecart = np.abs(bras[0] - depart).max() if utiliser_bras else 0.0
-    if utiliser_taille:
-        ecart = max(ecart, np.abs(taille[0] - depart_taille).max())
+    ecart = np.abs(bras[0] - depart).max()
     print(f"  pose actuelle -> 1re frame : écart max {ecart:.3f} rad, rampe sur {ramp:.1f} s")
 
     try:
-        # 1) rampe douce vers la première frame (bras seulement si pilotés)
+        # 1) rampe douce vers la première frame
         pas = max(1, int(ramp * 100))
         for i in range(pas + 1):
             a = i / pas
-            if utiliser_bras:
-                ctrl.ctrl_dual_arm(depart * (1 - a) + bras[0] * a, np.zeros(14))
-            if utiliser_taille:
-                ctrl.ctrl_waist(depart_taille * (1 - a) + taille[0] * a)
+            ctrl.ctrl_dual_arm(depart * (1 - a) + bras[0] * a, np.zeros(14))
             time.sleep(ramp / pas)
 
         # 2) le mouvement, à sa cadence propre — on enregistre aussi la position RÉELLE
         # pour pouvoir mesurer l'écart de suivi, pas seulement supposer.
-        segments_actifs = " + ".join(s for s, actif in
-                                     (("bras", utiliser_bras), ("taille", utiliser_taille)) if actif)
-        print(f"  lecture du mouvement ({len(bras)} frames à {fps:g} fps)"
-              f"{', ' + segments_actifs if segments_actifs else ' (rien de piloté)'}…")
+        print(f"  lecture du mouvement ({len(bras)} frames à {fps:g} fps), bras…")
         periode = 1.0 / fps
         reel = np.zeros_like(bras)
-        reel_taille = np.zeros_like(taille) if utiliser_taille else None
         t0 = time.time()
         for k, cible in enumerate(bras):
-            if utiliser_bras:
-                ctrl.ctrl_dual_arm(cible, np.zeros(14))
-            if utiliser_taille:
-                ctrl.ctrl_waist(taille[k])
+            ctrl.ctrl_dual_arm(cible, np.zeros(14))
             reel[k] = ctrl.get_current_dual_arm_q()
-            if utiliser_taille:
-                reel_taille[k] = ctrl.get_current_waist_q()
             prochain = t0 + (k + 1) * periode
             reste = prochain - time.time()
             if reste > 0:
                 time.sleep(reste)
         print(f"  terminé en {time.time() - t0:.2f} s (attendu {len(bras) / fps:.2f} s)")
 
-        if utiliser_bras:
-            ecart = np.abs(bras - reel)
-            pic = np.unravel_index(np.argmax(ecart), ecart.shape)
-            print(f"  écart de suivi bras (commandé vs réel) — max par articulation :")
-            for i, nom in enumerate(NOMS_BRAS):
-                e = ecart[:, i].max()
-                if e > 0.05:
-                    print(f"     {nom:<12} {e:.3f} rad ({np.degrees(e):.1f}°) "
-                          f"à la frame {ecart[:, i].argmax()}")
-            print(f"  pic bras : {NOMS_BRAS[pic[1]]} à la frame {pic[0]}, "
-                  f"{ecart[pic]:.3f} rad ({np.degrees(ecart[pic]):.1f}°)")
-        else:
-            derive = np.abs(reel - depart)
-            print(f"  dérive des bras gelés (devrait rester ~0) : max {derive.max():.3f} rad "
-                  f"({np.degrees(derive.max()):.1f}°)")
-
-        if utiliser_taille:
-            ecart_t = np.abs(taille - reel_taille)
-            pic_t = np.unravel_index(np.argmax(ecart_t), ecart_t.shape)
-            print(f"  écart de suivi taille (commandé vs réel) :")
-            for i, nom in enumerate(NOMS_TAILLE):
-                print(f"     {nom:<6} {ecart_t[:, i].max():.3f} rad "
-                      f"({np.degrees(ecart_t[:, i].max()):.1f}°) à la frame {ecart_t[:, i].argmax()}")
-            print(f"  pic taille : {NOMS_TAILLE[pic_t[1]]} à la frame {pic_t[0]}, "
-                  f"{ecart_t[pic_t]:.3f} rad ({np.degrees(ecart_t[pic_t]):.1f}°)")
+        ecart = np.abs(bras - reel)
+        pic = np.unravel_index(np.argmax(ecart), ecart.shape)
+        print(f"  écart de suivi bras (commandé vs réel) — max par articulation :")
+        for i, nom in enumerate(NOMS_BRAS):
+            e = ecart[:, i].max()
+            if e > 0.05:
+                print(f"     {nom:<12} {e:.3f} rad ({np.degrees(e):.1f}°) "
+                      f"à la frame {ecart[:, i].argmax()}")
+        print(f"  pic bras : {NOMS_BRAS[pic[1]]} à la frame {pic[0]}, "
+              f"{ecart[pic]:.3f} rad ({np.degrees(ecart[pic]):.1f}°)")
 
         # 3) maintien de la pose finale, puis restitution
         if maintien > 0:
             print(f"  maintien de la pose finale {maintien:.1f} s…")
             time.sleep(maintien)
     except KeyboardInterrupt:
-        segs = " + ".join(s for s, actif in
-                          (("bras", utiliser_bras), ("taille", utiliser_taille)) if actif) or "rien"
-        print(f"\n  interruption — restitution ({segs})")
+        print("\n  interruption — restitution des bras")
     finally:
-        if utiliser_taille:
-            # release_arms() du parent regèle son q_target bras sur la pose MESURÉE avant
-            # de faire fondre le poids arm_sdk, pour ne pas repartir d'une valeur figée
-            # sur la dernière consigne. waist_controller ne connaît pas ce détail du
-            # parent (waist_q_target est une queue distincte) : on reproduit le même geste.
-            ctrl.ctrl_waist(ctrl.get_current_waist_q())
         print("  release_arms() : le poids arm_sdk redescend, l'équilibre reprend le contrôle")
         ctrl.release_arms(duration=2.0)
         time.sleep(2.5)
@@ -315,47 +225,20 @@ def main():
     ap.add_argument("--kd-epaule", type=float, default=KD_EPAULE_DEFAUT,
                     help=f"gain d'amortissement épaule+coude (défaut {KD_EPAULE_DEFAUT:g}, "
                          f"contrôleur d'origine: 3)")
-    ap.add_argument("--bras", choices=["on", "off"], default="on",
-                    help="piloter les bras (défaut on). off = gelés sur la position "
-                         "réelle mesurée, utile quand le mouvement de bras du fichier "
-                         "est du bruit de retargeting")
-    ap.add_argument("--taille", choices=["auto", "on", "off"], default="auto",
-                    help=f"piloter la taille (yaw/roll/pitch) via arm_sdk. auto (défaut) "
-                         f"= actif si amplitude > {SEUIL_TAILLE} rad")
-    ap.add_argument("--kp-taille", type=float, default=None,
-                    help="gain de position taille (défaut hérité du contrôleur: 300)")
-    ap.add_argument("--kd-taille", type=float, default=None,
-                    help="gain d'amortissement taille (défaut hérité du contrôleur: 3)")
     args = ap.parse_args()
 
     chemin = args.fichier if os.path.isabs(args.fichier) else os.path.join(
         os.path.dirname(os.path.abspath(__file__)), args.fichier)
     d, q = charger(chemin)
     print(f"{os.path.basename(chemin)}")
-    fps, taille_significative = analyser(d, q)
-
-    if args.taille == "auto":
-        utiliser_taille = taille_significative
-    else:
-        utiliser_taille = args.taille == "on"
-    utiliser_bras = args.bras == "on"
-    print(f"\n  bras {'ACTIVÉS' if utiliser_bras else 'désactivés (gelés)'} (--bras={args.bras})"
-          f" | taille {'ACTIVÉE' if utiliser_taille else 'désactivée'} (--taille={args.taille})")
-
-    if not utiliser_bras and not utiliser_taille:
-        print("  ⚠ --bras=off et taille désactivée : rien à jouer, le robot ne bougerait pas.")
-        return 1
+    fps = analyser(d, q)
 
     if args.dry_run:
         print("  --dry-run : rien n'a été envoyé au robot.")
         return 0
 
-    segments = " + ".join(s for s, actif in
-                          (("BRAS", utiliser_bras), ("TAILLE", utiliser_taille)) if actif)
-
-    print(f"\n  ⚠ le robot va bouger : {segments}. Ctrl-C pour interrompre (restitution douce).")
-    jouer(q, fps, args.ramp, args.maintien, args.kp_epaule, args.kd_epaule,
-          utiliser_taille, args.kp_taille, args.kd_taille, utiliser_bras)
+    print(f"\n  ⚠ le robot va bouger : BRAS. Ctrl-C pour interrompre (restitution douce).")
+    jouer(q, fps, args.ramp, args.maintien, args.kp_epaule, args.kd_epaule)
     return 0
 
 
