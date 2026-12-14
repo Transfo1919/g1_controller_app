@@ -69,8 +69,11 @@ def main():
         out = Image.new("RGB", (planche.width, planche.height + 22)); out.paste(tete, (0, 0)); out.paste(planche, (0, 22))
         dst = sortie / "planches" / cat / f"{stem}.jpg"; dst.parent.mkdir(parents=True, exist_ok=True)
         out.save(dst, quality=80)
+        lien = lambda chemin, texte: f"[{texte}]({chemin.replace(' ', '%20')})"
         lignes.append((cat, f, f"{duree:.1f}", rapport.get(g, "?"), "; ".join(notes) or "OK",
-                       f"[voir](planches/{cat}/{stem}.jpg)".replace(" ", "%20")))
+                       lien(f"planches/{cat}/{stem}.jpg", "planche"),
+                       lien(f"videos/{cat}/{stem}.mov", "vidéo") if (sortie / "videos" / cat / f"{stem}.mov").is_file() else "",
+                       lien(f"poses_ik/{cat}/{stem}.png", "poses") if (sortie / "poses_ik" / cat / f"{stem}.png").is_file() else ""))
         print(g, "; ".join(notes) or "OK", flush=True)
     with open(sortie / "README.md", "w", encoding="utf-8") as fo:
         fo.write("# Aperçus 3D des gestes\n\n")
@@ -79,12 +82,17 @@ def main():
                  "sur le robot (`preview_cache/`). Seuls les bras bougent, comme sur le vrai robot.\n\n")
         fo.write("Chaque planche montre les 4 caméras de l'app (face, trois quarts, profil droit, dessus) "
                  "à 5 instants du geste. Générée par `outils_gestes/documenter_apercus.py`.\n\n")
+        fo.write("**Vidéo** : un `.mov` léger par geste, les 4 vues en mosaïque (face, trois quarts / "
+                 "profil, dessus), produit par `outils_gestes/exporter_apercus.py`. **Poses** : le squelette "
+                 "du G1 de face et de profil à 5 instants, calculé par cinématique directe depuis le geste, "
+                 "avec la source mocap au-dessus quand elle existe.\n\n")
         fo.write("Colonnes : **Vérification** reprend le statut de `outils_gestes/verification/RAPPORT.md` "
                  "(collisions, vitesse, butées) ; **Contrôle aperçu** dit si les 4 vidéos existent, "
                  "ont la bonne durée, montrent le robot, et si les bras bougent.\n\n")
         ok = sum(1 for l in lignes if l[4] == "OK")
         fo.write(f"{len(lignes)} gestes, {ok} aperçus sans remarque.\n\n")
-        fo.write("| Catégorie | Geste | Durée (s) | Vérification | Contrôle aperçu | Planche |\n|---|---|---|---|---|---|\n")
+        fo.write("| Catégorie | Geste | Durée (s) | Vérification | Contrôle aperçu | Planche | Vidéo | Poses |\n"
+                 "|---|---|---|---|---|---|---|---|\n")
         for l in lignes:
             fo.write("| " + " | ".join(x.replace("|", "/") for x in l) + " |\n")
 

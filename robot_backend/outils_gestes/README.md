@@ -55,3 +55,15 @@ python documenter_apercus.py dossier_videos chemin/g1_motions_validated liste.tx
 ```
 
 Les vidéos viennent de `render_gesture_video.py`, nommées comme dans `preview_cache/` : `<catégorie>__<geste>__<caméra>.mp4`.
+
+## exporter_apercus.py
+
+Ajoute à `../apercus/` deux éléments par geste :
+- `videos/<catégorie>/<geste>.mov` : une vidéo légère avec les 4 vues d'aperçu en mosaïque 2×2, en 480×640, 12 images/s, H.264 très compressé. Le tout pèse environ 8 Mo pour 111 gestes, contre 164 Mo pour les vidéos d'origine.
+- `poses_ik/<catégorie>/<geste>.png` : le squelette du G1 de face et de profil à 5 instants, calculé par cinématique directe. La source mocap est au-dessus quand elle existe (fichiers `_gmr` convertis depuis `mocap_brut/`).
+
+```bash
+python exporter_apercus.py dossier_videos_mp4 chemin/g1_motions_validated liste.txt ../apercus --xml ../g1_model_rh56/g1_29dof_inspire_rh56.xml
+```
+
+Lancer `documenter_apercus.py` ensuite pour remettre les liens à jour dans l'index.
