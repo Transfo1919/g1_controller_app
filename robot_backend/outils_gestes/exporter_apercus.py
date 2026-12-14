@@ -5,16 +5,17 @@ Pour chaque geste de la liste :
                                              mosaïque 2x2 (face, trois quarts / profil,
                                              dessus), 480x640, 12 i/s, H.264 très compressé
                                              (~20 fois plus léger que les 4 vidéos d'origine)
-  poses_ik/<catégorie>/<geste>.png           squelette du G1 calculé par cinématique directe
-                                             à 5 instants, de face et de profil, avec la
-                                             source mocap au-dessus quand elle existe
+  poses_ik/<catégorie>/<geste>.png           planche de poses à 5 instants : en haut le
+                                             squelette vu de face (la source mocap quand elle
+                                             existe, sinon le G1 par cinématique directe),
+                                             en bas le G1 dans l'aperçu MuJoCo au même instant
 Comme sur le robot, seuls les bras bougent : jambes et taille restent à la pose de repos.
 
 Usage :
     python exporter_apercus.py DOSSIER_VIDEOS_MP4 DOSSIER_GESTES liste.txt DOSSIER_APERCUS --xml modele.xml
 Les .mp4 sont nommés comme dans preview_cache/ : <catégorie>__<geste>__<caméra>.mp4.
 """
-import argparse, pickle, subprocess
+import argparse, io, pickle, subprocess
 from pathlib import Path
 import numpy as np, mujoco
 import imageio_ffmpeg
@@ -71,37 +72,46 @@ class SqueletteG1:
         return segs
 
 
-def dessiner_g1(ax, segs, vue):
-    h = 1 if vue == "face" else 0          # face : axe y du robot ; profil : axe x (avant vers la droite)
-    for c0, a, c1, b in segs:
-        col = "r" if c1 == "right" else ("b" if c1 == "left" else "k")
-        ax.plot([a[h], b[h]], [a[2], b[2]], col, lw=2.2, solid_capstyle="round")
-        ax.plot([b[h]], [b[2]], "o", color=col, ms=2.5)
-    ax.set_aspect("equal"); ax.set_xlim(-0.75, 0.75); ax.set_ylim(0, 1.6); ax.set_xticks([]); ax.set_yticks([])
+def image_video(ffmpeg, mp4, fraction):
+    """Image de la vidéo d'aperçu à une fraction de sa durée (0 = début, 1 = fin)."""
+    _, duree = imageio_ffmpeg.count_frames_and_secs(str(mp4))
+    t = max(0.0, min(fraction * duree, duree - 0.05))
+    png = subprocess.run([ffmpeg, "-loglevel", "error", "-ss", f"{t:.3f}", "-i", str(mp4), "-frames:v", "1",
+                          "-f", "image2pipe", "-vcodec", "png", "-"], capture_output=True, check=True).stdout
+    return plt.imread(io.BytesIO(png), format="png")
 
 
-def planche_ik(sq, Q, fps, source, titre, png):
+def axes_squelette(a, titre):
+    a.set_aspect("equal"); a.set_xlim(-1, 1); a.set_ylim(0, 2)
+    a.set_xticks([-1, -0.5, 0, 0.5, 1]); a.set_yticks([0, 0.5, 1, 1.5, 2]); a.tick_params(labelsize=7)
+    a.set_title(titre, fontsize=9)
+
+
+def planche_ik(sq, Q, source, mp4, ffmpeg, titre, png):
+    """Ligne du haut : squelette vu de face (source mocap si elle existe, sinon le G1 par
+    cinématique directe). Ligne du bas : le G1 dans l'aperçu MuJoCo au même instant."""
     idx = np.linspace(0, len(Q) - 1, 5).astype(int)
-    lignes = (["source"] if source is not None else []) + ["face", "profil"]
-    fig, ax = plt.subplots(len(lignes), 5, figsize=(12, 2.7 * len(lignes)), squeeze=False)
+    fig, ax = plt.subplots(2, 5, figsize=(10.5, 4.2))
     for k, i in enumerate(idx):
-        segs = sq.points(Q[i])
-        for r, vue in enumerate(lignes):
-            a = ax[r, k]
-            if vue == "source":
-                j = min(int(round(i * (len(source) - 1) / max(len(Q) - 1, 1))), len(source) - 1)
-                f = source[j]
-                for b0, b1 in OS_SOURCE:
-                    if b0 in f and b1 in f:
-                        p0, p1 = np.array(f[b0][0]), np.array(f[b1][0])
-                        a.plot([p0[0], p1[0]], [p0[2], p1[2]], "r" if "Right" in b1 else ("b" if "Left" in b1 else "k"))
-                a.set_aspect("equal"); a.set_xlim(-1, 1); a.set_ylim(0, 2); a.set_xticks([]); a.set_yticks([])
-                a.set_title(f"source mocap {j}", fontsize=8)
-            else:
-                dessiner_g1(a, segs, vue)
-                a.set_title(f"G1 {vue}  t = {i / fps:.1f} s", fontsize=8)
+        a = ax[0, k]
+        if source is not None:
+            j = min(int(round(i * (len(source) - 1) / max(len(Q) - 1, 1))), len(source) - 1)
+            f = source[j]
+            for b0, b1 in OS_SOURCE:
+                if b0 in f and b1 in f:
+                    p0, p1 = np.array(f[b0][0]), np.array(f[b1][0])
+                    a.plot([p0[0], p1[0]], [p0[2], p1[2]], "r" if "Right" in b1 else ("b" if "Left" in b1 else "k"))
+            axes_squelette(a, f"source {j}")
+        else:
+            for c0, p, c1, q in sq.points(Q[i]):       # vue de face : axe y du robot à l'horizontale
+                a.plot([p[1], q[1]], [p[2], q[2]], "r" if c1 == "right" else ("b" if c1 == "left" else "k"))
+            axes_squelette(a, f"IK {i}")
+        b = ax[1, k]
+        if mp4 is not None and mp4.is_file():
+            b.imshow(image_video(ffmpeg, mp4, i / max(len(Q) - 1, 1)))
+        b.axis("off"); b.set_title(f"G1 {i}", fontsize=9)
     fig.suptitle(titre + "   (rouge = droite, bleu = gauche)", fontsize=10)
-    fig.tight_layout(); fig.savefig(png, dpi=70); plt.close(fig)
+    fig.tight_layout(); fig.savefig(png, dpi=100); plt.close(fig)
 
 
 def main():
@@ -132,7 +142,7 @@ def main():
         if f.endswith("_gmr.pkl") and brut.is_file():
             s = pickle.load(open(brut, "rb")); source = s if isinstance(s, list) else None
         png = sortie / "poses_ik" / cat / f"{stem}.png"; png.parent.mkdir(parents=True, exist_ok=True)
-        planche_ik(sq, Q, fps, source, f"{g}   {len(Q) / fps:.1f} s", png)
+        planche_ik(sq, Q, source, srcs[0], ffmpeg, f"{f}   {len(Q) / fps:.1f} s", png)
         print(g, flush=True)
 
 
