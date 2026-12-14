@@ -54,8 +54,8 @@ FPS_RENDU = 24
 # essai (aucun moyen de prévisualiser le rendu avant de le voir tourner
 # sur le vrai robot) — à ajuster selon le retour visuel réel.
 CAMERA_PRESETS = {
-    "face":          {"azimuth": 0,  "elevation": -10, "distance": 2.2, "lookat": [0.0, 0.0, 0.9]},
-    "trois_quarts":  {"azimuth": 45, "elevation": -15, "distance": 2.4, "lookat": [0.0, 0.0, 0.9]},
+    "face":          {"azimuth": 180, "elevation": -10, "distance": 2.2, "lookat": [0.0, 0.0, 0.9]},
+    "trois_quarts":  {"azimuth": 225, "elevation": -15, "distance": 2.4, "lookat": [0.0, 0.0, 0.9]},
     "profil":        {"azimuth": 90, "elevation": -10, "distance": 2.2, "lookat": [0.0, 0.0, 0.9]},
     "dessus":        {"azimuth": 90, "elevation": -75, "distance": 1.8, "lookat": [0.0, 0.0, 0.7]},
 }

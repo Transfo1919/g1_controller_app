@@ -14,8 +14,8 @@ OUT_DIR = Path(__file__).parent / "camera_test"
 OUT_DIR.mkdir(exist_ok=True)
 
 CAMERA_PRESETS = {
-    "face":          {"azimuth": 0,  "elevation": -10, "distance": 2.2, "lookat": [0.0, 0.0, 0.9]},
-    "trois_quarts":  {"azimuth": 45, "elevation": -15, "distance": 2.4, "lookat": [0.0, 0.0, 0.9]},
+    "face":          {"azimuth": 180, "elevation": -10, "distance": 2.2, "lookat": [0.0, 0.0, 0.9]},
+    "trois_quarts":  {"azimuth": 225, "elevation": -15, "distance": 2.4, "lookat": [0.0, 0.0, 0.9]},
     "profil":        {"azimuth": 90, "elevation": -10, "distance": 2.2, "lookat": [0.0, 0.0, 0.9]},
     "dessus":        {"azimuth": 90, "elevation": -75, "distance": 1.8, "lookat": [0.0, 0.0, 0.7]},
 }
