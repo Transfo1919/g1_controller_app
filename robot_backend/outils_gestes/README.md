@@ -37,3 +37,21 @@ Pour chaque geste, il produit aussi une planche `verification/planches/<catégor
 ## Modèle
 
 Les deux scripts utilisent le modèle `g1_mocap_29dof.xml` et ses meshes, fournis par GMR dans `assets/unitree_g1`. Ils ne sont pas copiés ici à cause de leur taille. Dépendances : `mujoco`, `numpy`, `matplotlib`.
+
+## documenter_apercus.py
+
+Produit `../apercus/`, la documentation des aperçus 3D de l'app.
+
+Pour chaque geste affiché, il fait une planche avec les 4 caméras (face, trois quarts, profil, dessus) à 5 instants. Il contrôle aussi les vidéos :
+- les 4 vidéos existent ;
+- leur durée est juste ;
+- l'image n'est pas vide ;
+- les bras bougent.
+
+L'index `apercus/README.md` reprend aussi le statut de `verification/RAPPORT.md`.
+
+```bash
+python documenter_apercus.py dossier_videos chemin/g1_motions_validated liste.txt ../apercus verification/RAPPORT.md
+```
+
+Les vidéos viennent de `render_gesture_video.py`, nommées comme dans `preview_cache/` : `<catégorie>__<geste>__<caméra>.mp4`.
