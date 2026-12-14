@@ -1,6 +1,6 @@
 /// Geste haut niveau via G1ArmActionClient.ExecuteAction (salutations,
 /// câlin, cœur, etc.) — distinct des .pkl rejoués par play_motion.py et
-/// des actions LocoClient (SdkAction).
+/// des actions de locomotion du SDK, que l'app ne pilote plus.
 class ArmGesture {
   final String name;
   final String label;

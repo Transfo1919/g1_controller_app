@@ -7,7 +7,6 @@ import '../models/g1_joints.dart';
 import '../models/hand_state.dart';
 import '../models/robot_state.dart';
 import '../models/gesture.dart';
-import '../models/sdk_action.dart';
 import '../models/preview_status.dart';
 import '../models/arm_gesture.dart';
 
@@ -15,27 +14,23 @@ import '../models/arm_gesture.dart';
 /// le PC de développement embarqué du G1. Ne contient AUCUNE logique
 /// robotique — juste des appels réseau.
 ///
-/// Les noms d'endpoints ci-dessous (state, walk, gesture/play, emergency_stop)
+/// L'app ne pilote que les bras et les mains : la marche et les jambes
+/// restent au contrôleur d'équilibre embarqué du G1.
+///
+/// Les noms d'endpoints ci-dessous (state, gesture/play, emergency_stop)
 /// sont des conventions proposées : à faire correspondre avec l'API réelle
 /// une fois la Couche 2 écrite.
 abstract class G1ApiService {
   Stream<RobotState> get stateStream;
   /// Tous les messages WS autres que "state" (play_gesture_result,
-  /// arm_gesture_result, sdk_action_result, hand_gesture_result...),
+  /// arm_gesture_result, hand_gesture_result...),
   /// parsés en Map. Utilisé par ProgramRunner pour savoir quand une étape
   /// est vraiment terminée plutôt que de deviner une durée fixe.
   Stream<Map<String, dynamic>> get eventStream;
   Future<List<Gesture>> fetchGestures();
-  Future<void> sendWalk({required double forward, required double lateral, required double rotation});
-  Future<void> stopWalk();
-  /// jambesOn : lecture corps entier (jambes incluses), sort du sport mode.
-  /// Exige le robot SUSPENDU (hors sol) — le contrôleur d'équilibre est
-  /// désactivé dans ce mode, voir play_motion.py --jambes=on côté robot.
-  Future<void> playGesture(String gestureId, {bool jambesOn = false});
+  Future<void> playGesture(String gestureId);
   Future<void> playHandGesture(String name, {String? side}); // side: null=deux mains, "left"/"right"=une main
   Future<List<String>> fetchHandGestureNames(); // liste réelle depuis gestes_mains.pkl
-  Future<List<SdkAction>> fetchSdkActions();
-  Future<void> playSdkAction(String action);
   Future<PreviewStatus> fetchPreviewStatus(String category, String pklFilename, {String camera = 'trois_quarts'});
   Future<void> requestPreviewGeneration(String category, String pklFilename, {String camera = 'trois_quarts'});
   /// URL absolue de la vidéo une fois prête (null si pas de backend, ex: mode démo).
@@ -48,7 +43,6 @@ abstract class G1ApiService {
   /// permanent). camera: "ugreen" ou "realsense". Null en mode démo.
   String? visionStreamUrl(String camera);
   Future<void> emergencyStop();
-  Future<void> startBalancing();
   Future<void> setArmsEnabled(bool enabled);
   Future<void> connect();
   void dispose();
@@ -117,22 +111,6 @@ class _LiveG1ApiService implements G1ApiService {
   }
 
   @override
-  Future<List<SdkAction>> fetchSdkActions() async {
-    final uri = Uri.parse('http://$host:$port/sdk_actions');
-    final res = await http.get(uri).timeout(const Duration(seconds: 8));
-    if (res.statusCode != 200) {
-      throw Exception('Le serveur du robot a répondu ${res.statusCode} pour /sdk_actions');
-    }
-    final List<dynamic> data = jsonDecode(res.body) as List<dynamic>;
-    return data.map((e) => SdkAction.fromJson(e as Map<String, dynamic>)).toList();
-  }
-
-  @override
-  Future<void> playSdkAction(String action) async {
-    _send({'type': 'sdk_action', 'action': action});
-  }
-
-  @override
   Future<PreviewStatus> fetchPreviewStatus(String category, String pklFilename, {String camera = 'trois_quarts'}) async {
     final uri = Uri.parse(
         'http://$host:$port/gestures/preview_status?category=$category&filename=$pklFilename&camera=$camera');
@@ -182,19 +160,10 @@ class _LiveG1ApiService implements G1ApiService {
   }
 
   @override
-  Future<void> sendWalk({required double forward, required double lateral, required double rotation}) async {
-    _send({'type': 'walk', 'forward': forward, 'lateral': lateral, 'rotation': rotation});
-  }
-
-  @override
-  Future<void> stopWalk() async => sendWalk(forward: 0, lateral: 0, rotation: 0);
-
-  @override
-  Future<void> playGesture(String gestureId, {bool jambesOn = false}) async {
+  Future<void> playGesture(String gestureId) async {
     _send({
       'type': 'play_gesture',
       'gesture_id': gestureId,
-      if (jambesOn) 'jambes_on': true,
     });
   }
 
@@ -216,9 +185,6 @@ class _LiveG1ApiService implements G1ApiService {
 
   @override
   Future<void> emergencyStop() async => _send({'type': 'emergency_stop'});
-
-  @override
-  Future<void> startBalancing() async => _send({'type': 'start_balancing'});
 
   @override
   Future<void> setArmsEnabled(bool enabled) async =>
@@ -262,7 +228,6 @@ class _DemoG1ApiService implements G1ApiService {
         jointTempsC: {
           for (final j in g1Joints) j.name: 30 + _rand.nextInt(20).toDouble(),
         },
-        balancingActive: true,
         armsEnabled: false,
         leftHand: _demoHand(),
         rightHand: _demoHand(),
@@ -335,13 +300,7 @@ class _DemoG1ApiService implements G1ApiService {
   }
 
   @override
-  Future<void> sendWalk({required double forward, required double lateral, required double rotation}) async {}
-
-  @override
-  Future<void> stopWalk() async {}
-
-  @override
-  Future<void> playGesture(String gestureId, {bool jambesOn = false}) async {
+  Future<void> playGesture(String gestureId) async {
     await Future.delayed(const Duration(milliseconds: 200));
     _eventController.add({'type': 'play_gesture_result', 'gesture_id': gestureId, 'status': 'termine'});
   }
@@ -360,29 +319,6 @@ class _DemoG1ApiService implements G1ApiService {
       'ouverte100', 'ouverte70', 'ouverte30', 'fermé', 'fermé_pouce_lever',
       'pointe', 'en_v', 'insulte', 'telephone', 'spiderman', 'karate', 'pince', 'puit',
     ];
-  }
-
-  @override
-  Future<List<SdkAction>> fetchSdkActions() async {
-    await Future.delayed(const Duration(milliseconds: 200));
-    return const [
-      SdkAction(name: 'damp', label: 'Damp (relâchement doux)', reliable: true),
-      SdkAction(name: 'squat_to_standup', label: 'Debout (depuis accroupi)', reliable: true),
-      SdkAction(name: 'standup_to_squat', label: "S'accroupir", reliable: true),
-      SdkAction(name: 'low_stand', label: 'Position basse', reliable: true),
-      SdkAction(name: 'high_stand', label: 'Position haute', reliable: true),
-      SdkAction(name: 'zero_torque', label: 'Couple nul', reliable: true),
-      SdkAction(name: 'wave_hand', label: 'Salut de la main', reliable: false),
-      SdkAction(name: 'wave_hand_turn', label: 'Salut + demi-tour', reliable: false),
-      SdkAction(name: 'shake_hand', label: 'Serrer la main', reliable: false),
-      SdkAction(name: 'lie_to_standup', label: 'Se relever (allongé)', reliable: true),
-    ];
-  }
-
-  @override
-  Future<void> playSdkAction(String action) async {
-    await Future.delayed(const Duration(milliseconds: 200));
-    _eventController.add({'type': 'sdk_action_result', 'action': action, 'status': 'envoye'});
   }
 
   @override
@@ -427,9 +363,6 @@ class _DemoG1ApiService implements G1ApiService {
 
   @override
   Future<void> emergencyStop() async {}
-
-  @override
-  Future<void> startBalancing() async {}
 
   @override
   Future<void> setArmsEnabled(bool enabled) async {}

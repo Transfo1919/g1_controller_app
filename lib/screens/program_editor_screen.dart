@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../models/arm_gesture.dart';
 import '../models/gesture.dart';
 import '../models/program.dart';
-import '../models/sdk_action.dart';
 import '../services/g1_api_service.dart';
 import '../services/program_store.dart';
 import '../theme/app_theme.dart';
@@ -25,7 +24,6 @@ class _ProgramEditorScreenState extends State<ProgramEditorScreen> {
   late Future<List<Gesture>> _gesturesFuture;
   late Future<List<ArmGesture>> _armFuture;
   late Future<List<String>> _handFuture;
-  late Future<List<SdkAction>> _sdkFuture;
 
   bool _saving = false;
 
@@ -37,7 +35,6 @@ class _ProgramEditorScreenState extends State<ProgramEditorScreen> {
     _gesturesFuture = widget.api.fetchGestures();
     _armFuture = widget.api.fetchArmGestures();
     _handFuture = widget.api.fetchHandGestureNames();
-    _sdkFuture = widget.api.fetchSdkActions();
   }
 
   @override
@@ -130,7 +127,6 @@ class _ProgramEditorScreenState extends State<ProgramEditorScreen> {
                           child: ListTile(
                             leading: Icon(_iconFor(step.type), color: AppColors.accent),
                             title: Text(step.label),
-                            subtitle: step.jambesOn ? const Text('Corps entier (jambes)') : null,
                             trailing: IconButton(
                               icon: const Icon(Icons.close, size: 20, color: AppColors.textSecondary),
                               onPressed: () => setState(() => _steps.removeAt(index)),
@@ -162,7 +158,6 @@ class _ProgramEditorScreenState extends State<ProgramEditorScreen> {
         ProgramStepType.gesture => Icons.gesture,
         ProgramStepType.armGesture => Icons.front_hand_outlined,
         ProgramStepType.handGesture => Icons.back_hand_outlined,
-        ProgramStepType.sdkAction => Icons.settings_outlined,
         ProgramStepType.wait => Icons.timer_outlined,
       };
 
@@ -184,7 +179,6 @@ class _ProgramEditorScreenState extends State<ProgramEditorScreen> {
           gesturesFuture: _gesturesFuture,
           armFuture: _armFuture,
           handFuture: _handFuture,
-          sdkFuture: _sdkFuture,
           onPick: (step) {
             _addStep(step);
             Navigator.of(sheetContext).pop();
@@ -225,7 +219,6 @@ class _StepPicker extends StatefulWidget {
   final Future<List<Gesture>> gesturesFuture;
   final Future<List<ArmGesture>> armFuture;
   final Future<List<String>> handFuture;
-  final Future<List<SdkAction>> sdkFuture;
   final void Function(ProgramStep) onPick;
 
   const _StepPicker({
@@ -233,7 +226,6 @@ class _StepPicker extends StatefulWidget {
     required this.gesturesFuture,
     required this.armFuture,
     required this.handFuture,
-    required this.sdkFuture,
     required this.onPick,
   });
 
@@ -247,7 +239,7 @@ class _StepPickerState extends State<_StepPicker> with SingleTickerProviderState
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
   }
 
   @override
@@ -274,7 +266,6 @@ class _StepPickerState extends State<_StepPicker> with SingleTickerProviderState
             Tab(text: 'Gestes'),
             Tab(text: 'Bras'),
             Tab(text: 'Mains'),
-            Tab(text: 'Actions'),
             Tab(text: 'Attente'),
           ],
         ),
@@ -285,7 +276,6 @@ class _StepPickerState extends State<_StepPicker> with SingleTickerProviderState
               _GestureList(future: widget.gesturesFuture, onPick: widget.onPick),
               _ArmGestureList(future: widget.armFuture, onPick: widget.onPick),
               _HandGestureList(future: widget.handFuture, onPick: widget.onPick),
-              _SdkActionList(future: widget.sdkFuture, onPick: widget.onPick),
               _WaitPicker(onPick: widget.onPick),
             ],
           ),
@@ -388,41 +378,6 @@ class _HandGestureList extends StatelessWidget {
                 type: ProgramStepType.handGesture,
                 refId: name,
                 label: 'Main : $name',
-              )),
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
-class _SdkActionList extends StatelessWidget {
-  final Future<List<SdkAction>> future;
-  final void Function(ProgramStep) onPick;
-  const _SdkActionList({required this.future, required this.onPick});
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<List<SdkAction>>(
-      future: future,
-      builder: (context, snap) {
-        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final items = snap.data!;
-        return ListView.builder(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          itemCount: items.length,
-          itemBuilder: (context, i) {
-            final a = items[i];
-            return ListTile(
-              leading: Icon(Icons.settings_outlined,
-                  color: a.reliable ? AppColors.accent : AppColors.textDim),
-              title: Text(a.label),
-              subtitle: a.reliable ? null : const Text('Déclenchement non garanti sur tous les firmwares'),
-              onTap: () => onPick(ProgramStep(
-                type: ProgramStepType.sdkAction,
-                refId: a.name,
-                label: a.label,
               )),
             );
           },

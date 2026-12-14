@@ -1,8 +1,10 @@
 # G1 Controller (Flutter)
 
-App mobile de contrôle du robot Unitree G1 EDU, en 3 écrans : Dashboard,
-Marche, Bibliothèque de gestes. Design sombre "panneau de contrôle
-robotique" — voir `lib/theme/app_theme.dart` pour les tokens.
+App mobile de contrôle **des bras et des mains** du robot Unitree G1 EDU, en
+4 écrans : Dashboard, Gestes, Mains, Programmes. Les jambes et la marche ne
+sont pas pilotées par l'app : elles restent au contrôleur d'équilibre embarqué
+du robot. Design sombre "panneau de contrôle robotique" : voir
+`lib/theme/app_theme.dart` pour les tokens.
 
 ## État actuel
 

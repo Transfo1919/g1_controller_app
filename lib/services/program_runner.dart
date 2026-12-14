@@ -13,7 +13,7 @@ class ProgramRunState {
 
 /// Exécute les étapes d'un [Program] dans l'ordre, en attendant le
 /// message de résultat correspondant (play_gesture_result,
-/// arm_gesture_result, sdk_action_result, hand_gesture_result) avant de
+/// arm_gesture_result, hand_gesture_result) avant de
 /// passer à l'étape suivante — avec un délai de secours si aucun résultat
 /// n'arrive (le backend le garantit normalement, mais un timeout évite de
 /// bloquer indéfiniment sur un message perdu).
@@ -67,7 +67,7 @@ class ProgramRunner {
 
       case ProgramStepType.gesture:
         final done = _waitForEvent('play_gesture_result', match: (e) => e['gesture_id'] == step.refId);
-        await api.playGesture(step.refId!, jambesOn: step.jambesOn);
+        await api.playGesture(step.refId!);
         await done.timeout(const Duration(seconds: 30), onTimeout: () => {});
         return;
 
@@ -83,11 +83,6 @@ class ProgramRunner {
         await done.timeout(const Duration(seconds: 15), onTimeout: () => {});
         return;
 
-      case ProgramStepType.sdkAction:
-        final done = _waitForEvent('sdk_action_result', match: (e) => e['action'] == step.refId);
-        await api.playSdkAction(step.refId!);
-        await done.timeout(const Duration(seconds: 15), onTimeout: () => {});
-        return;
     }
   }
 

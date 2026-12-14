@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../models/arm_gesture.dart';
 import '../models/gesture.dart';
 import '../models/robot_state.dart';
-import '../models/sdk_action.dart';
 import '../services/g1_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/connection_pulse.dart';
@@ -19,71 +18,21 @@ class GesturesScreen extends StatefulWidget {
 
 class _GesturesScreenState extends State<GesturesScreen> {
   late Future<List<Gesture>> _gesturesFuture;
-  late Future<List<SdkAction>> _sdkFuture;
   late Future<List<ArmGesture>> _armFuture;
   String? _playingId;
   bool _armGestureHeld = false; // "mains_levees" en cours, en attente de relâchement
-  // Corps entier (jambes incluses). Sort du sport mode, coupe le contrôleur
-  // d'équilibre : le robot DOIT être suspendu/sur stand, hors sol, pendant
-  // toute la lecture, sinon il tombe. Jamais persisté entre sessions —
-  // repart à false à chaque ouverture de l'écran, pour ne jamais oublier
-  // que c'est activé.
-  bool _jambesOn = false;
 
   @override
   void initState() {
     super.initState();
     _gesturesFuture = widget.api.fetchGestures();
-    _sdkFuture = widget.api.fetchSdkActions();
     _armFuture = widget.api.fetchArmGestures();
   }
 
   Future<void> _play(Gesture g) async {
     setState(() => _playingId = g.id);
     try {
-      await widget.api.playGesture(g.id, jambesOn: _jambesOn);
-    } finally {
-      if (mounted) setState(() => _playingId = null);
-    }
-  }
-
-  Future<void> _confirmJambesOn() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.surfaceElevated,
-        icon: const Icon(Icons.warning_amber_rounded, color: Colors.orangeAccent, size: 32),
-        title: const Text('Corps entier — robot suspendu requis'),
-        content: const Text(
-          'En activant les jambes, le G1 sort du sport mode : plus aucun '
-          'contrôleur d\'équilibre ne le retient.\n\n'
-          'Le robot DOIT être suspendu ou sur son stand, hors sol, pendant '
-          'toute la lecture du geste. Au sol, il tombera.\n\n'
-          'Confirmes-tu que le robot est bien suspendu ?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.orangeAccent),
-            child: const Text('Oui, le robot est suspendu'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && mounted) {
-      setState(() => _jambesOn = true);
-    }
-  }
-
-  Future<void> _playSdk(String name) async {
-    setState(() => _playingId = 'sdk:$name');
-    try {
-      await widget.api.playSdkAction(name);
-      await Future.delayed(const Duration(seconds: 2)); // pas de retour de durée pour ces actions
+      await widget.api.playGesture(g.id);
     } finally {
       if (mounted) setState(() => _playingId = null);
     }
@@ -145,17 +94,6 @@ class _GesturesScreenState extends State<GesturesScreen> {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
           sliver: SliverList(
             delegate: SliverChildListDelegate([
-              _JambesToggle(
-                value: _jambesOn,
-                onChanged: (v) {
-                  if (v) {
-                    _confirmJambesOn();
-                  } else {
-                    setState(() => _jambesOn = false);
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
               // --- Gestes .pkl, groupés par catégorie (sous-dossier réel du robot) ---
               FutureBuilder<List<Gesture>>(
                 future: _gesturesFuture,
@@ -200,7 +138,6 @@ class _GesturesScreenState extends State<GesturesScreen> {
                                 MaterialPageRoute(builder: (_) => GesturePreviewScreen(gesture: g, api: widget.api)),
                               ),
                               onPlay: () => _play(g),
-                              jambesOn: _jambesOn,
                             ),
                           );
                         }).toList(),
@@ -212,68 +149,6 @@ class _GesturesScreenState extends State<GesturesScreen> {
 
               const SizedBox(height: 8),
 
-              // --- Actions prédéfinies du SDK Unitree ---
-              FutureBuilder<List<SdkAction>>(
-                future: _sdkFuture,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
-                    return const SizedBox.shrink();
-                  }
-                  final actions = snapshot.data ?? [];
-                  if (actions.isEmpty) return const SizedBox.shrink();
-                  return _CategorySection(
-                    title: 'Actions prédéfinies (SDK Unitree)',
-                    count: actions.length,
-                    initiallyExpanded: false,
-                    children: [
-                      if (actions.any((a) => !a.reliable))
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: AppColors.accent.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: AppColors.accent.withValues(alpha: 0.3)),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Icon(Icons.info_outline, size: 16, color: AppColors.accent),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    "Les actions marquées ⚠ ne se déclenchent pas via SDK sur tous les firmwares "
-                                    "(issue connue côté Unitree) — teste avant de t'y fier.",
-                                    style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: actions.map((a) {
-                          final playing = _playingId == 'sdk:${a.name}';
-                          final disabled = !widget.state.connected || _playingId != null;
-                          return OutlinedButton.icon(
-                            onPressed: disabled ? null : () => _playSdk(a.name),
-                            icon: playing
-                                ? const SizedBox(width: 12, height: 12,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent))
-                                : Icon(a.reliable ? Icons.play_arrow : Icons.warning_amber_rounded,
-                                    size: 16, color: a.reliable ? null : AppColors.accent),
-                            label: Text(a.label, style: const TextStyle(fontSize: 12)),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 8),
 
               // --- Gestes haut niveau (G1ArmActionClient) ---
               FutureBuilder<List<ArmGesture>>(
@@ -378,7 +253,6 @@ class _GestureCard extends StatelessWidget {
   final bool canPlay;
   final VoidCallback onPreview;
   final VoidCallback onPlay;
-  final bool jambesOn;
 
   const _GestureCard({
     required this.gesture,
@@ -387,7 +261,6 @@ class _GestureCard extends StatelessWidget {
     required this.canPlay,
     required this.onPreview,
     required this.onPlay,
-    this.jambesOn = false,
   });
 
   @override
@@ -427,8 +300,8 @@ class _GestureCard extends StatelessWidget {
                         onPressed: canPlay ? onPlay : null,
                         style: FilledButton.styleFrom(
                           backgroundColor: isPlaying
-                              ? (jambesOn ? Colors.orangeAccent.withValues(alpha: 0.22) : AppColors.accent.withValues(alpha: 0.18))
-                              : (jambesOn ? Colors.orangeAccent.withValues(alpha: 0.12) : null),
+                              ? AppColors.accent.withValues(alpha: 0.18)
+                              : null,
                           padding: const EdgeInsets.symmetric(vertical: 10),
                         ),
                         icon: isPlaying
@@ -436,14 +309,14 @@ class _GestureCard extends StatelessWidget {
                                 width: 14, height: 14,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: jambesOn ? Colors.orangeAccent : AppColors.accent,
+                                  color: AppColors.accent,
                                 ),
                               )
-                            : Icon(Icons.play_arrow, size: 18, color: jambesOn ? Colors.orangeAccent : null),
+                            : const Icon(Icons.play_arrow, size: 18),
                         label: Text(
                           isPlaying
-                              ? (jambesOn ? 'En cours (jambes) sur le robot…' : 'En cours sur le robot…')
-                              : (jambesOn ? 'Rejouer (corps entier)' : 'Rejouer sur le G1'),
+                              ? 'En cours sur le robot…'
+                              : 'Rejouer sur le G1',
                         ),
                       ),
                     ),
@@ -481,63 +354,6 @@ class _Thumbnail extends StatelessWidget {
           const Positioned(
             bottom: 6,
             child: Icon(Icons.smart_display_outlined, size: 16, color: AppColors.textDim),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Toggle "corps entier (jambes)" pour la lecture de gestes.
-/// Volontairement visible et non discret : quand actif, le robot n'a plus
-/// de contrôleur d'équilibre et doit être suspendu, donc l'état ne doit
-/// jamais passer inaperçu pendant qu'on parcourt la bibliothèque.
-class _JambesToggle extends StatelessWidget {
-  final bool value;
-  final ValueChanged<bool> onChanged;
-  const _JambesToggle({required this.value, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: value ? Colors.orangeAccent.withValues(alpha: 0.12) : AppColors.surfaceElevated,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: value ? Colors.orangeAccent : AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            value ? Icons.warning_amber_rounded : Icons.accessibility_new,
-            size: 20,
-            color: value ? Colors.orangeAccent : AppColors.textDim,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Corps entier (jambes)',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: value ? Colors.orangeAccent : AppColors.textSecondary,
-                  ),
-                ),
-                Text(
-                  value
-                      ? 'Actif — robot suspendu obligatoire, plus d\'équilibre auto'
-                      : 'Désactivé — bras/taille seulement, sport mode gardé',
-                  style: const TextStyle(fontSize: 11, color: AppColors.textDim),
-                ),
-              ],
-            ),
-          ),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeColor: Colors.orangeAccent,
           ),
         ],
       ),

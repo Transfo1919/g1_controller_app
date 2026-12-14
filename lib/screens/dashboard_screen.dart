@@ -37,21 +37,11 @@ class DashboardScreen extends StatelessWidget {
             delegate: SliverChildListDelegate([
               _BatteryCard(percent: state.batteryPercent),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(child: _StatusChipCard(
-                    label: 'Mode',
-                    value: state.mode,
-                    icon: Icons.smart_toy_outlined,
-                  )),
-                  const SizedBox(width: 12),
-                  Expanded(child: _StatusChipCard(
-                    label: 'Équilibrage',
-                    value: state.balancingActive ? 'Actif' : 'Inactif',
-                    icon: Icons.balance,
-                    highlight: state.balancingActive,
-                  )),
-                ],
+              _StatusChipCard(
+                label: 'Mode',
+                value: state.mode,
+                icon: Icons.smart_toy_outlined,
+                fullWidth: true,
               ),
               const SizedBox(height: 12),
               _StatusChipCard(
@@ -62,7 +52,7 @@ class DashboardScreen extends StatelessWidget {
                 fullWidth: true,
               ),
               const SizedBox(height: 24),
-              const SectionEyebrow('Articulations (29 DoF)'),
+              const SectionEyebrow('Articulations des bras (14 DoF)'),
               const SizedBox(height: 10),
               if (state.jointTempsC.isEmpty)
                 const _EmptyTelemetry()
@@ -209,7 +199,7 @@ class _StatusChipCard extends StatelessWidget {
   }
 }
 
-/// Affiche les 29 articulations réelles du G1, groupées par zone
+/// Affiche les 14 articulations des bras du G1, groupées par bras
 /// (jambe G/D, taille, bras G/D) dans des sections dépliables — même
 /// niveau de détail que l'app Unitree Explore, plutôt qu'une liste plate.
 class _JointsByZone extends StatelessWidget {
@@ -225,7 +215,7 @@ class _JointsByZone extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
-      children: JointZone.values.map((zone) {
+      children: const [JointZone.brasGauche, JointZone.brasDroit].map((zone) {
         final joints = g1Joints.where((j) => j.zone == zone).toList();
         final values = joints
             .map((j) => temps[j.name])

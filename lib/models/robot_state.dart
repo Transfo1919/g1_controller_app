@@ -4,9 +4,8 @@ class RobotState {
   final bool connected;
   final int latencyMs;
   final double? batteryPercent; // null = source indisponible (testé : ni LowState_ ni rt/sportmodestate ne l'exposent sur ce G1)
-  final String mode; // ex: "debout", "assis", "marche", "arrêt"
+  final String mode; // état renvoyé par le robot, ex: "debout", "arrêt"
   final Map<String, double> jointTempsC; // clé = nom exact G1JointIndex (unitree_sdk2)
-  final bool balancingActive;
   final bool armsEnabled;
   final HandTelemetry? leftHand; // main gauche RH56E2 (Modbus, via Jetson)
   final HandTelemetry? rightHand; // main droite RH56E2
@@ -17,7 +16,6 @@ class RobotState {
     required this.batteryPercent,
     required this.mode,
     required this.jointTempsC,
-    required this.balancingActive,
     required this.armsEnabled,
     this.leftHand,
     this.rightHand,
@@ -29,7 +27,6 @@ class RobotState {
         batteryPercent: null,
         mode: '—',
         jointTempsC: {},
-        balancingActive: false,
         armsEnabled: false,
       );
 
@@ -42,7 +39,6 @@ class RobotState {
               (k, v) => MapEntry(k as String, (v as num).toDouble()),
             ) ??
             {},
-        balancingActive: json['balancing_active'] as bool? ?? false,
         armsEnabled: json['arms_enabled'] as bool? ?? false,
         leftHand: json['left_hand'] != null
             ? HandTelemetry.fromJson(json['left_hand'] as Map<String, dynamic>)

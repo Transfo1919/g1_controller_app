@@ -4,7 +4,6 @@ import 'screens/dashboard_screen.dart';
 import 'screens/gestures_screen.dart';
 import 'screens/hands_screen.dart';
 import 'screens/programs_screen.dart';
-import 'screens/walk_screen.dart';
 import 'services/g1_api_service.dart';
 import 'theme/app_theme.dart';
 
@@ -66,7 +65,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               Text('G1 Controller', style: Theme.of(context).textTheme.headlineSmall, textAlign: TextAlign.center),
               const SizedBox(height: 4),
               const Text(
-                'Contrôle du robot via WiFi',
+                'Contrôle des bras du robot via WiFi',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
               ),
@@ -135,7 +134,6 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     final screens = [
       DashboardScreen(api: widget.api, state: _state),
-      WalkScreen(api: widget.api, state: _state),
       GesturesScreen(api: widget.api, state: _state),
       HandsScreen(api: widget.api, state: _state),
       ProgramsScreen(api: widget.api, state: _state),
@@ -148,7 +146,6 @@ class _AppShellState extends State<AppShell> {
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Dashboard'),
-          NavigationDestination(icon: Icon(Icons.directions_walk), label: 'Marche'),
           NavigationDestination(icon: Icon(Icons.gesture), label: 'Gestes'),
           NavigationDestination(icon: Icon(Icons.back_hand_outlined), selectedIcon: Icon(Icons.back_hand), label: 'Mains'),
           NavigationDestination(icon: Icon(Icons.playlist_play_outlined), selectedIcon: Icon(Icons.playlist_play), label: 'Programmes'),
