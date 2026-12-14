@@ -43,3 +43,8 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# serveur du robot
+robot_backend/preview_cache/
+robot_backend/g1_model/
+__pycache__/
