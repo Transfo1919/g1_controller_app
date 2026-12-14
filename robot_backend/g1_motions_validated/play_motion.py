@@ -4,25 +4,16 @@ play_motion.py — Rejoue un mouvement GMR retargeté sur le G1, BRAS (+ TAILLE)
     python3.8 play_motion.py video2robt/victory_pose.pkl --dry-run   # analyse, n'envoie rien
     python3.8 play_motion.py video2robt/victory_pose.pkl             # exécute
 
-POURQUOI JAMAIS LES JAMBES (par défaut)
+POURQUOI JAMAIS LES JAMBES
     En sport mode, le contrôleur d'équilibre embarqué pilote les jambes. Publier un
     lowcmd corps entier (`rt/lowcmd`) entre en conflit avec lui et provoque des
     tremblements. On passe donc par `rt/arm_sdk`, qui mélange les consignes avec
     l'équilibre : les jambes restent TOUJOURS au contrôleur embarqué, quel que soit
     --taille. Les DoF 0-11 du fichier sont donc toujours ignorés.
 
-CORPS ENTIER, JAMBES INCLUSES (--jambes=on, 2026-08-18)
-    Publier les jambes exige de sortir complètement du sport mode (MotionSwitcherClient.
-    ReleaseMode(), comme g1_low_level_example.py) et de piloter TOUT le corps sur
-    `rt/lowcmd` (topic "debug", pas "arm_sdk") : plus aucun contrôleur d'équilibre
-    embarqué. --jambes=on N'A DE SENS QUE robot suspendu/sur stand — au sol, debout,
-    ça le fait tomber. Le script refuse de démarrer sans --confirme-suspendu explicite
-    pour ça. Dans ce mode, bras/taille/jambes sont tous écrits directement dans le
-    LowCmd_ (plus besoin du mélange arm_sdk ni de waist_controller), et à la fin le
-    script ne relâche PAS les gains à zéro (il n'y a plus de contrôleur pour rattraper
-    les jambes) : il ramène tout en douceur à la pose de départ et la maintient rigide —
-    à toi de repasser en sport mode/debout depuis l'app/mando avant de redescendre le
-    robot du stand.
+JAMBES : jamais pilotées (mode --jambes=on retiré le 2026-12-14)
+    Le mode corps entier, qui sortait du sport mode et coupait l'équilibre, a été
+    supprimé : seuls les bras et la taille sont joués, toujours en sport mode.
 
 TAILLE (2026-08-05) : jouable en sport mode, comme les bras
     L'exemple officiel Unitree (unitree_sdk2_python/example/g1/high_level/
@@ -312,133 +303,6 @@ def jouer(q, fps, ramp, maintien, kp_epaule=KP_EPAULE_DEFAUT, kd_epaule=KD_EPAUL
         time.sleep(2.5)
 
 
-def jouer_corps_entier(q, fps, ramp, maintien, kp_epaule=KP_EPAULE_DEFAUT, kd_epaule=KD_EPAULE_DEFAUT,
-                        utiliser_taille=False, kp_taille=None, kd_taille=None, utiliser_bras=True,
-                        kp_jambes=None, kd_jambes=None):
-    """Lecture corps entier (jambes incluses) hors sport mode, via rt/lowcmd direct.
-
-    À la différence de jouer(), jambes/taille/bras sont tous écrits directement dans le
-    LowCmd_ du contrôleur (motion_mode=False) : plus de mélange arm_sdk, plus de
-    waist_controller. Ne JAMAIS appeler ceci robot au sol (voir avertissement en tête
-    de fichier) — aucun équilibre embarqué dans ce mode.
-    """
-    from unitree_lerobot.eval_robot.robot_control.robot_arm import G1_29_ArmController, G1_29_JointIndex
-    from unitree_sdk2py.comm.motion_switcher.motion_switcher_client import MotionSwitcherClient
-
-    jambes = q[:, IDX_JAMBES]
-    bras = q[:, IDX_BRAS]
-    taille = q[:, IDX_TAILLE]
-
-    print("  sortie du sport mode (MotionSwitcherClient.ReleaseMode())…")
-    msc = MotionSwitcherClient()
-    msc.SetTimeout(5.0)
-    msc.Init()
-    status, result = msc.CheckMode()
-    while result and result.get("name"):
-        msc.ReleaseMode()
-        status, result = msc.CheckMode()
-        time.sleep(1)
-
-    ctrl = G1_29_ArmController(motion_mode=False)  # rt/lowcmd, corps entier
-
-    id_jambes = [G1_29_JointIndex.kLeftHipPitch, G1_29_JointIndex.kLeftHipRoll,
-                 G1_29_JointIndex.kLeftHipYaw, G1_29_JointIndex.kLeftKnee,
-                 G1_29_JointIndex.kLeftAnklePitch, G1_29_JointIndex.kLeftAnkleRoll,
-                 G1_29_JointIndex.kRightHipPitch, G1_29_JointIndex.kRightHipRoll,
-                 G1_29_JointIndex.kRightHipYaw, G1_29_JointIndex.kRightKnee,
-                 G1_29_JointIndex.kRightAnklePitch, G1_29_JointIndex.kRightAnkleRoll]
-    id_taille = [G1_29_JointIndex.kWaistYaw, G1_29_JointIndex.kWaistRoll, G1_29_JointIndex.kWaistPitch]
-
-    if kp_jambes is not None or kd_jambes is not None:
-        for id in id_jambes:
-            if kp_jambes is not None:
-                ctrl.msg.motor_cmd[id].kp = kp_jambes
-            if kd_jambes is not None:
-                ctrl.msg.motor_cmd[id].kd = kd_jambes
-        print(f"  gain jambes : kp={kp_jambes if kp_jambes is not None else '(défaut 300)'} "
-              f"kd={kd_jambes if kd_jambes is not None else '(défaut 3)'}")
-    if kp_taille is not None or kd_taille is not None:
-        for id in id_taille:
-            if kp_taille is not None:
-                ctrl.msg.motor_cmd[id].kp = kp_taille
-            if kd_taille is not None:
-                ctrl.msg.motor_cmd[id].kd = kd_taille
-    if kp_epaule is not None or kd_epaule is not None:
-        from unitree_lerobot.eval_robot.robot_control.robot_arm import G1_29_JointIndex as JI
-        epaule_coude = [JI.kLeftShoulderPitch, JI.kLeftShoulderRoll, JI.kLeftShoulderYaw, JI.kLeftElbow,
-                        JI.kRightShoulderPitch, JI.kRightShoulderRoll, JI.kRightShoulderYaw, JI.kRightElbow]
-        for id in epaule_coude:
-            if kp_epaule is not None:
-                ctrl.msg.motor_cmd[id].kp = kp_epaule
-            if kd_epaule is not None:
-                ctrl.msg.motor_cmd[id].kd = kd_epaule
-
-    depart_jambes = np.array([ctrl.all_motor_q[id] for id in id_jambes])
-    depart_taille = np.array([ctrl.all_motor_q[id] for id in id_taille])
-    depart_bras = ctrl.get_current_dual_arm_q()
-
-    def ecrire_jambes(cible):
-        for idx, id in enumerate(id_jambes):
-            ctrl.msg.motor_cmd[id].q = cible[idx]
-
-    def ecrire_taille(cible):
-        for idx, id in enumerate(id_taille):
-            ctrl.msg.motor_cmd[id].q = cible[idx]
-
-    if not utiliser_bras:
-        ctrl.ctrl_dual_arm(depart_bras, np.zeros(14))
-        print("  bras désactivés : gelés sur la position réelle mesurée")
-
-    print(f"  lecture CORPS ENTIER ({len(jambes)} frames à {fps:g} fps) — rampe {ramp:.1f} s…")
-    try:
-        pas = max(1, int(ramp * 100))
-        for i in range(pas + 1):
-            a = i / pas
-            ecrire_jambes(depart_jambes * (1 - a) + jambes[0] * a)
-            if utiliser_taille:
-                ecrire_taille(depart_taille * (1 - a) + taille[0] * a)
-            if utiliser_bras:
-                ctrl.ctrl_dual_arm(depart_bras * (1 - a) + bras[0] * a, np.zeros(14))
-            time.sleep(ramp / pas)
-
-        periode = 1.0 / fps
-        t0 = time.time()
-        for k in range(len(jambes)):
-            ecrire_jambes(jambes[k])
-            if utiliser_taille:
-                ecrire_taille(taille[k])
-            if utiliser_bras:
-                ctrl.ctrl_dual_arm(bras[k], np.zeros(14))
-            prochain = t0 + (k + 1) * periode
-            reste = prochain - time.time()
-            if reste > 0:
-                time.sleep(reste)
-        print(f"  terminé en {time.time() - t0:.2f} s (attendu {len(jambes) / fps:.2f} s)")
-
-        if maintien > 0:
-            print(f"  maintien de la pose finale {maintien:.1f} s…")
-            time.sleep(maintien)
-    except KeyboardInterrupt:
-        print("\n  interruption — retour à la pose de départ")
-    finally:
-        print("  retour en douceur à la pose de départ (gains gardés rigides, "
-              "PAS de relâchement — aucun équilibre pour rattraper les jambes)…")
-        pas = max(2, int(2.0 * 100))
-        q_jambes_actuel = np.array([ctrl.msg.motor_cmd[id].q for id in id_jambes])
-        q_taille_actuel = np.array([ctrl.msg.motor_cmd[id].q for id in id_taille])
-        q_bras_actuel = ctrl.get_current_dual_arm_q()
-        for i in range(pas + 1):
-            a = i / pas
-            ecrire_jambes(q_jambes_actuel * (1 - a) + depart_jambes * a)
-            if utiliser_taille:
-                ecrire_taille(q_taille_actuel * (1 - a) + depart_taille * a)
-            if utiliser_bras:
-                ctrl.ctrl_dual_arm(q_bras_actuel * (1 - a) + depart_bras * a, np.zeros(14))
-            time.sleep(2.0 / pas)
-        print("  pose de départ tenue rigidement. Repasse en sport mode/debout "
-              "depuis l'app avant de redescendre le robot du stand.")
-
-
 def main():
     ap = argparse.ArgumentParser(description="Rejoue un GMR retargeté sur le G1 (bras uniquement)")
     ap.add_argument("fichier")
@@ -462,24 +326,7 @@ def main():
                     help="gain de position taille (défaut hérité du contrôleur: 300)")
     ap.add_argument("--kd-taille", type=float, default=None,
                     help="gain d'amortissement taille (défaut hérité du contrôleur: 3)")
-    ap.add_argument("--jambes", choices=["on", "off"], default="off",
-                    help="piloter aussi les jambes (défaut off). on = sort du sport mode "
-                         "et pilote TOUT le corps en direct sur rt/lowcmd (plus d'équilibre "
-                         "embarqué) — exige --confirme-suspendu, DANGEREUX au sol")
-    ap.add_argument("--confirme-suspendu", action="store_true",
-                    help="confirme explicitement que le robot est suspendu/sur stand, "
-                         "hors sol, pendant toute la lecture — requis avec --jambes=on")
-    ap.add_argument("--kp-jambes", type=float, default=None,
-                    help="gain de position jambes en mode --jambes=on (défaut hérité: 300)")
-    ap.add_argument("--kd-jambes", type=float, default=None,
-                    help="gain d'amortissement jambes en mode --jambes=on (défaut hérité: 3)")
     args = ap.parse_args()
-
-    if args.jambes == "on" and not args.confirme_suspendu and not args.dry_run:
-        print("  ⚠ --jambes=on exige --confirme-suspendu : le robot DOIT être suspendu/sur "
-              "stand, hors sol, pendant toute la lecture (aucun équilibre embarqué dans ce "
-              "mode, il tomberait au sol). Relance avec --confirme-suspendu si c'est le cas.")
-        return 1
 
     chemin = args.fichier if os.path.isabs(args.fichier) else os.path.join(
         os.path.dirname(os.path.abspath(__file__)), args.fichier)
@@ -495,9 +342,7 @@ def main():
     print(f"\n  bras {'ACTIVÉS' if utiliser_bras else 'désactivés (gelés)'} (--bras={args.bras})"
           f" | taille {'ACTIVÉE' if utiliser_taille else 'désactivée'} (--taille={args.taille})")
 
-    utiliser_jambes = args.jambes == "on"
-
-    if not utiliser_bras and not utiliser_taille and not utiliser_jambes:
+    if not utiliser_bras and not utiliser_taille:
         print("  ⚠ --bras=off et taille désactivée : rien à jouer, le robot ne bougerait pas.")
         return 1
 
@@ -506,20 +351,11 @@ def main():
         return 0
 
     segments = " + ".join(s for s, actif in
-                          (("BRAS", utiliser_bras), ("TAILLE", utiliser_taille),
-                           ("JAMBES", utiliser_jambes)) if actif)
+                          (("BRAS", utiliser_bras), ("TAILLE", utiliser_taille)) if actif)
 
-    if utiliser_jambes:
-        print(f"\n  ⚠⚠ CORPS ENTIER : {segments}. Sport mode quitté, AUCUN équilibre embarqué — "
-              f"le robot doit rester suspendu/sur stand pendant toute la lecture. "
-              f"Ctrl-C pour interrompre (retour à la pose de départ, gardée rigide).")
-        jouer_corps_entier(q, fps, args.ramp, args.maintien, args.kp_epaule, args.kd_epaule,
-                            utiliser_taille, args.kp_taille, args.kd_taille, utiliser_bras,
-                            args.kp_jambes, args.kd_jambes)
-    else:
-        print(f"\n  ⚠ le robot va bouger : {segments}. Ctrl-C pour interrompre (restitution douce).")
-        jouer(q, fps, args.ramp, args.maintien, args.kp_epaule, args.kd_epaule,
-              utiliser_taille, args.kp_taille, args.kd_taille, utiliser_bras)
+    print(f"\n  ⚠ le robot va bouger : {segments}. Ctrl-C pour interrompre (restitution douce).")
+    jouer(q, fps, args.ramp, args.maintien, args.kp_epaule, args.kd_epaule,
+          utiliser_taille, args.kp_taille, args.kd_taille, utiliser_bras)
     return 0
 
 

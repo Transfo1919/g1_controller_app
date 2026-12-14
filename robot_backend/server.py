@@ -427,7 +427,6 @@ async def _handle_command(msg: dict, websocket: WebSocket):
 
     if msg_type == "play_gesture":
         rel_path = msg.get("gesture_id")  # ex: "video2robt/victory_pose.pkl"
-        jambes_on = bool(msg.get("jambes_on", False))
         if not rel_path:
             return
         if _play_lock.locked():
@@ -441,19 +440,12 @@ async def _handle_command(msg: dict, websocket: WebSocket):
         async def _run():
             global _last_play_result, _current_play_proc
             async with _play_lock:
-                status_label = "en cours (jambes ON — robot suspendu requis)" if jambes_on else "en cours"
                 await websocket.send_text(json.dumps({
-                    "type": "play_gesture_result", "gesture_id": rel_path, "status": status_label,
+                    "type": "play_gesture_result", "gesture_id": rel_path, "status": "en cours",
                 }))
-                # --jambes=on sort du sport mode et coupe le contrôleur
-                # d'équilibre embarqué : le robot DOIT être suspendu/sur
-                # stand pendant toute la lecture, sinon il tombe. On exige
-                # --confirme-suspendu côté play_motion.py — c'est
-                # l'utilisateur qui a activé le toggle dans l'app qui porte
-                # cette confirmation, pas ce serveur qui la devine.
+                # Bras (et taille) uniquement : les jambes restent toujours au
+                # contrôleur d'équilibre embarqué (mode jambes supprimé le 2026-12-14).
                 cmd = [PYTHON_BIN, "play_motion.py", rel_path]
-                if jambes_on:
-                    cmd += ["--jambes=on", "--confirme-suspendu"]
                 proc = await asyncio.create_subprocess_exec(
                     *cmd,
                     cwd=str(GESTURES_ROOT),
@@ -474,7 +466,6 @@ async def _handle_command(msg: dict, websocket: WebSocket):
                 _last_play_result = {
                     "gesture_id": rel_path,
                     "status": status,
-                    "jambes_on": jambes_on,
                     "output_tail": out.decode(errors="replace")[-2000:],
                 }
                 try:
