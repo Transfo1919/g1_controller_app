@@ -6,18 +6,16 @@ comme play_motion.py sur le robot réel (sport mode gardé, jambes toujours
 laissées au contrôleur d'équilibre embarqué). Un rendu qui ferait bouger
 les jambes mentirait sur ce qui va vraiment se passer sur le G1.
 
-Modèle : g1_mocap_29dof_with_hands.xml (dépôt officiel Unitree G1
-Description, pas celui d'unitree_lerobot utilisé au tout début) — même
-structure/ordre de joints (vérifié par découverte réelle), MAIS avec un
-vrai keyframe de pose debout nommé "stand" (qpos root z=0.79, coudes
-fléchis à 1.28 rad) — contrairement à la version précédente où on
-cherchait un keyframe "home" qui n'existait pas, on partait donc de
-qpos=0 (pose potentiellement improbable).
+Modèle : g1_model_rh56/g1_29dof_inspire_rh56.xml (depuis 2026-12-14), le G1 29 DoF
+avec les mains Inspire RH56DFTP montées sur le robot. Construit depuis l'URDF
+officiel unitree_ros (g1_29dof_rev_1_0_with_inspire_hand_FTP.urdf) : base libre,
+pose debout "stand" (root z=0.79, coudes fléchis à 1.28 rad, mains ouvertes),
+sol et lumière. Les doigts liés (mimic de l'URDF) y sont des contraintes d'égalité.
+L'ancien modèle à mains Dex3 (g1_model/) reste sur le robot mais n'est plus utilisé.
 
-Mapping .pkl (dof_pos, G1_29_JointIndex) -> qpos MuJoCo VÉRIFIÉ par
-découverte réelle (list_joints.py) : les mains s'intercalent entre les
-deux bras dans le XML (qpos 29-35 = main gauche), donc le bras droit est
-à qpos 36-42, pas un simple offset.
+Mapping .pkl (dof_pos, G1_29_JointIndex) -> qpos MuJoCo fait PAR NOM d'articulation :
+les doigts s'intercalent entre les bras dans le modèle, une adresse fixe casserait
+au moindre changement de modèle.
 
     /home/unitree/miniconda3/envs/lerobot/bin/python render_gesture_video.py \
         <chemin_pkl> <chemin_video_sortie.mp4> [camera]
@@ -32,18 +30,21 @@ import numpy as np
 import mujoco
 import imageio
 
-XML_PATH = str(Path(__file__).parent / "g1_model" / "g1_mocap_29dof_with_hands.xml")
+XML_PATH = str(Path(__file__).parent / "g1_model_rh56" / "g1_29dof_inspire_rh56.xml")
 
-# qpos_adr des 29 DoF corps, dans l'ordre G1_29_JointIndex (colonnes du
-# .pkl) -> confirmé par list_joints.py le 2026-08-17, pas calculé par offset.
-QPOS_ADR = [
-    7, 8, 9, 10, 11, 12,          # jambe gauche — jamais écrite (voir IDX_IGNORES plus bas)
-    13, 14, 15, 16, 17, 18,       # jambe droite — idem
-    19, 20, 21,                   # taille yaw/roll/pitch — jamais écrite non plus (2026-12-14)
-    22, 23, 24, 25, 26, 27, 28,   # bras gauche (épaule pitch/roll/yaw, coude, poignet roll/pitch/yaw)
-    36, 37, 38, 39, 40, 41, 42,   # bras droit — décalé après la main gauche (qpos 29-35) dans le XML
+# Noms des 29 articulations du corps, dans l'ordre G1_29_JointIndex (colonnes du .pkl).
+JOINTS_29 = [
+    "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint",
+    "left_knee_joint", "left_ankle_pitch_joint", "left_ankle_roll_joint",
+    "right_hip_pitch_joint", "right_hip_roll_joint", "right_hip_yaw_joint",
+    "right_knee_joint", "right_ankle_pitch_joint", "right_ankle_roll_joint",
+    "waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint",
+    "left_shoulder_pitch_joint", "left_shoulder_roll_joint", "left_shoulder_yaw_joint", "left_elbow_joint",
+    "left_wrist_roll_joint", "left_wrist_pitch_joint", "left_wrist_yaw_joint",
+    "right_shoulder_pitch_joint", "right_shoulder_roll_joint", "right_shoulder_yaw_joint", "right_elbow_joint",
+    "right_wrist_roll_joint", "right_wrist_pitch_joint", "right_wrist_yaw_joint",
 ]
-IDX_IGNORES = range(0, 15)  # indices dans QPOS_ADR/dof_pos à IGNORER : jambes et taille, jamais pilotées
+IDX_IGNORES = range(0, 15)  # indices dans JOINTS_29/dof_pos à IGNORER : jambes et taille, jamais pilotées
 
 WIDTH, HEIGHT = 480, 640  # vertical, cohérent avec les vignettes de l'app (96x128)
 FPS_RENDU = 24
@@ -85,6 +86,7 @@ def main():
     model.vis.global_.offwidth = WIDTH
     model.vis.global_.offheight = HEIGHT
     mj_data = mujoco.MjData(model)
+    qpos_adr = [model.joint(n).qposadr[0] for n in JOINTS_29]
 
     # Le modèle a un vrai keyframe de pose debout nommé "stand" (vérifié :
     # root z=0.79, coudes fléchis) — fallback sur "home" par précaution
@@ -110,7 +112,7 @@ def main():
     step = max(1, round(fps_source / FPS_RENDU))
     frames = []
     for i in range(0, len(q), step):
-        for j, adr in enumerate(QPOS_ADR):
+        for j, adr in enumerate(qpos_adr):
             if j in IDX_IGNORES:
                 continue  # jambes : jamais écrites, restent à la pose de repos
             mj_data.qpos[adr] = q[i, j]

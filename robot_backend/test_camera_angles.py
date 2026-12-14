@@ -9,7 +9,7 @@ import mujoco
 from pathlib import Path
 from PIL import Image
 
-XML_PATH = str(Path(__file__).parent / "g1_model" / "g1_mocap_29dof_with_hands.xml")
+XML_PATH = str(Path(__file__).parent / "g1_model_rh56" / "g1_29dof_inspire_rh56.xml")
 OUT_DIR = Path(__file__).parent / "camera_test"
 OUT_DIR.mkdir(exist_ok=True)
 

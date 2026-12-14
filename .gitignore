@@ -47,4 +47,5 @@ app.*.map.json
 # serveur du robot
 robot_backend/preview_cache/
 robot_backend/g1_model/
+robot_backend/g1_model_rh56/meshes/
 __pycache__/
