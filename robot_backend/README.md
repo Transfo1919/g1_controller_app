@@ -7,4 +7,4 @@ Copie du code qui tourne sur le Jetson Orin NX du G1, récupérée le 2026-12-14
 
 Non copiés : `g1_model/` (modèle MuJoCo du G1, 61 Mo) et `preview_cache/` (vidéos d'aperçu générées).
 
-Le serveur contient encore la marche (`walk_control.py`), les actions de locomotion (`sdk_actions.py`). L'app ne les utilise plus. Le mode jambes de `play_motion.py` a été supprimé le 2026-12-14, ici et sur le robot.
+Le serveur contient encore la marche (`walk_control.py`) et les actions de locomotion (`sdk_actions.py`). L'app ne les utilise plus. Le mode jambes de `play_motion.py` a été supprimé le 2026-12-14, ici et sur le robot.
