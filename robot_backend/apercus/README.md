@@ -4,7 +4,7 @@ Ce que montre l'app quand on ouvre l'aperçu d'un geste : une vidéo MuJoCo du G
 
 Chaque planche montre les 4 caméras de l'app (face, trois quarts, profil droit, dessus) à 5 instants du geste. Générée par `outils_gestes/documenter_apercus.py`.
 
-**Vidéo** : un `.mov` léger par geste, les 4 vues en mosaïque (face, trois quarts / profil, dessus), produit par `outils_gestes/exporter_apercus.py`. **Poses** : le squelette du G1 de face et de profil à 5 instants, calculé par cinématique directe depuis le geste, avec la source mocap au-dessus quand elle existe.
+**Vidéo** : un `.mov` léger par geste, les 4 vues en mosaïque (face, trois quarts / profil, dessus), produit par `outils_gestes/exporter_apercus.py`. **Poses** : 5 instants du geste ; en haut le squelette vu de face (la source mocap quand elle existe, sinon le G1 calculé par cinématique directe), en bas le G1 dans l'aperçu MuJoCo au même instant.
 
 Colonnes : **Vérification** reprend le statut de `outils_gestes/verification/RAPPORT.md` (collisions, vitesse, butées) ; **Contrôle aperçu** dit si les 4 vidéos existent, ont la bonne durée, montrent le robot, et si les bras bougent.
 
