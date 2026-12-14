@@ -78,10 +78,20 @@ class _LiveG1ApiService implements G1ApiService {
   @override
   Stream<Map<String, dynamic>> get eventStream => _eventController.stream;
 
+  bool _disposed = false;
+  Timer? _reconnectTimer;
+
   @override
-  Future<void> connect() async {
-    _channel = WebSocketChannel.connect(Uri.parse('ws://$host:$port/ws'));
-    _channel!.stream.listen(
+  Future<void> connect() => _open();
+
+  /// Ouvre le WebSocket. Si la liaison tombe (téléphone en veille, Wi-Fi qui
+  /// décroche, serveur relancé), l'app repasse en "déconnecté" puis retente
+  /// toute seule toutes les 2 s, au lieu de rester grisée jusqu'au
+  /// redémarrage de l'app.
+  Future<void> _open() async {
+    final channel = WebSocketChannel.connect(Uri.parse('ws://$host:$port/ws'));
+    _channel = channel;
+    channel.stream.listen(
       (raw) {
         try {
           final json = jsonDecode(raw as String) as Map<String, dynamic>;
@@ -95,10 +105,25 @@ class _LiveG1ApiService implements G1ApiService {
           // ne pas casser le flux d'état.
         }
       },
-      onDone: () => _stateController.add(RobotState.disconnected()),
-      onError: (_) => _stateController.add(RobotState.disconnected()),
+      onDone: () => _lost(channel),
+      onError: (_) => _lost(channel),
+      cancelOnError: true,
     );
-    await _channel!.ready;
+    await channel.ready;
+  }
+
+  void _lost(WebSocketChannel channel) {
+    if (_disposed || !identical(channel, _channel)) return;
+    _stateController.add(RobotState.disconnected());
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(const Duration(seconds: 2), () async {
+      if (_disposed) return;
+      try {
+        await _open().timeout(const Duration(seconds: 6));
+      } catch (_) {
+        _lost(_channel!);
+      }
+    });
   }
 
   void _send(Map<String, dynamic> payload) {
@@ -252,6 +277,8 @@ class _LiveG1ApiService implements G1ApiService {
 
   @override
   void dispose() {
+    _disposed = true;
+    _reconnectTimer?.cancel();
     _channel?.sink.close();
     _stateController.close();
     _eventController.close();
