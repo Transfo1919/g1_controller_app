@@ -1,78 +1,114 @@
-# Démarrage après reboot du G1
+# Démarrage du G1 avec l'app
 
-Procédure complète, dans l'ordre, à chaque fois que le robot (ou ton PC) redémarre.
+Procédure à suivre après chaque démarrage du robot. L'app tourne sur le téléphone ; le PC ne sert qu'à lancer le serveur en SSH.
 
-## 1. Attendre le robot
+## Comment tout est relié
 
-Laisse le G1 finir son démarrage (1-2 min) avant de te connecter.
-
-## 2. PC → Jetson : SSH + tunnel (une seule commande, un seul terminal)
-
-```powershell
-ssh -p 2222 -L 8090:localhost:8090 unitree@192.168.1.171
+```
+Téléphone (app)
+   │  http / ws  192.168.1.171:8090
+   ▼
+Routeur Tenda du robot ── règle de redirection 8090 → 192.168.0.128:8090
+   │
+   ▼
+Orin NX (192.168.0.128 en Wi-Fi, 192.168.123.164 en interne)
+   server.py : API de l'app, port 8090 (lancé à la main)
+   │  câble interne 192.168.123.x
+   ▼
+Thor (192.168.123.166)
+   g1-cam-app : caméras, port 8620 (démarre tout seul)
+   g1-pince   : pinces via l'Arduino en USB, port 8610 (démarre tout seul)
 ```
 
-Laisse cette fenêtre ouverte tout le long de la session — c'est elle qui fait le pont réseau entre ton PC et le robot (`192.168.1.171` en direct ne marche pas depuis ce PC, voir diagnostic réseau précédent).
+- `192.168.1.171` n'est pas le robot, c'est le **routeur Tenda**. Le Wi-Fi isole les appareils entre eux : on ne joint pas `192.168.0.128` directement, on passe toujours par le routeur.
+- Le routeur a deux règles de redirection : `2222 → 192.168.0.128:22` (SSH) et `8090 → 192.168.0.128:8090` (app). Si l'Orin change d'adresse, les deux règles sont à corriger dans l'interface du routeur (`http://192.168.0.1`).
+- Le port 8090 est réservé à l'app. Le service de l'agenda de Samy tourne sur **8091**.
 
-## 3. Dans cette même session SSH : activer l'environnement et lancer le backend
+## 1. Allumer le robot
+
+Attendre 1 à 2 minutes que l'Orin et la Thor aient fini de démarrer.
+
+## 2. Se connecter à l'Orin en SSH
+
+```bash
+ssh -p 2222 unitree@192.168.1.171
+```
+
+## 3. Lancer le serveur de l'app
 
 ```bash
 cd ~/g1_controller_backend/robot_backend
-source /home/unitree/g1_virtual_tablet/.venv/bin/activate
-export G1_GESTURES_ROOT=/home/unitree/g1_motions_validated
-uvicorn server:app --host 0.0.0.0 --port 8090
+nohup /home/unitree/g1_virtual_tablet/.venv/bin/uvicorn server:app --host 0.0.0.0 --port 8090 > /tmp/g1_api.log 2>&1 &
 ```
 
-Vérifie que le prompt affiche bien `(.venv) (base)` avant de lancer `uvicorn` — sinon `fastapi` ne sera pas trouvé.
+- `nohup ... &` : le serveur continue de tourner quand on ferme le SSH.
+- Pas besoin d'activer le venv : la commande appelle directement son `uvicorn`.
+- Les gestes sont lus dans `/home/unitree/g1_motions_validated` (valeur par défaut, à changer avec `G1_GESTURES_ROOT` si besoin).
 
-Tu dois voir `Uvicorn running on http://0.0.0.0:8090`. Laisse tourner, ne ferme pas.
+Vérifier qu'il répond :
 
-Les caméras (UGREEN + RealSense) sont incluses directement dans ce backend (`simple_camera.py`) — pas besoin de lancer `vision_server.py` séparément pour juste les voir. `vision_server.py` reste disponible à part si tu as besoin de la détection YOLO/QR un jour, mais ce n'est plus nécessaire pour l'onglet Marche de l'app.
-
-## 4. PC : vérifier que tout répond
-
-Dans Chrome :
-```
-http://localhost:8090/health
-```
-Doit répondre `{"status":"ok",...}`.
-
-## 5. PC : lancer l'app Flutter
-
-Dans VS Code, terminal du projet `g1_controller_app` :
-```powershell
-flutter run -d chrome
-```
-
-Dans l'app : IP = `localhost`, port `8090` (déjà par défaut), clique "Se connecter".
-
----
-
-## Récap ultra-rapide (copier-coller, une fois le robot allumé)
-
-**Terminal unique (PC) :**
-```powershell
-ssh -p 2222 -L 8090:localhost:8090 unitree@192.168.1.171
-```
-puis dans cette session :
 ```bash
-cd ~/g1_controller_backend/robot_backend
-source /home/unitree/g1_virtual_tablet/.venv/bin/activate
-export G1_GESTURES_ROOT=/home/unitree/g1_motions_validated
-uvicorn server:app --host 0.0.0.0 --port 8090
+curl -s localhost:8090/health
 ```
 
-**Terminal 2 (VS Code, PC) :**
-```powershell
-flutter run -d chrome
-```
-→ IP `localhost`, port `8090`, Se connecter.
+Suivre le journal :
 
-Caméras incluses automatiquement (`simple_camera.py`) — rien à lancer en plus.
+```bash
+tail -f /tmp/g1_api.log
+```
+
+## 4. Ouvrir l'app sur le téléphone
+
+Le téléphone doit être sur le Wi-Fi du routeur. Dans l'app : IP `192.168.1.171` (déjà proposée), puis **Se connecter**.
+
+Si la liaison tombe (téléphone en veille, Wi-Fi qui décroche), l'app se grise puis se reconnecte toute seule en quelques secondes.
+
+## Arrêter le serveur
+
+```bash
+pkill -f "uvicorn server:app"
+```
+
+## Vérifier la Thor
+
+Les services de la Thor démarrent seuls. Pour les contrôler depuis l'Orin :
+
+```bash
+ssh thor 'systemctl --user is-active g1-cam-app g1-pince'
+curl -s 192.168.123.166:8620/cameras   # caméras vues par la Thor
+curl -s 192.168.123.166:8610/etat      # "ok ..." si l'Arduino des pinces répond
+```
+
+Les caméras ont des noms fixes (`ugreen`, `realsense`, `nez`, `main_gauche`, `main_droite`), détaillés dans `~/CAMERAS.md` sur la Thor. Sources des services : `robot_backend/thor/` (caméras) et `robot_backend/thor_pince/` (pinces).
+
+L'agent vocal (`main.py`) ne démarre jamais tout seul : il se lance depuis la page **Programmes** de l'app, ou à la main en SSH.
 
 ## Pièges connus
 
-- **`ModuleNotFoundError: No module named 'fastapi'`** → tu as oublié `source .../g1_virtual_tablet/.venv/bin/activate` avant `uvicorn`. Le prompt doit afficher `(.venv)`.
-- **Ctrl+C qui ne marche pas dans un terminal** → du texte est probablement sélectionné (Ctrl+C fait "copier" au lieu d'interrompre). Clique dans une zone vide du terminal d'abord.
-- **`localhost:8090/health` → ERR_CONNECTION_REFUSED** → le tunnel SSH (étape 2) n'est plus actif, ou le serveur (étape 3) ne tourne plus. Vérifie les deux.
-- **Deux commandes collées sur une seule ligne** → toujours les exécuter une par une, Entrée après chacune.
+| Symptôme | Cause | Que faire |
+|---|---|---|
+| `address already in use` au lancement | un serveur tourne déjà sur 8090 | `pkill -f "uvicorn server:app"`, puis relancer |
+| L'app affiche `Connection refused` | serveur arrêté, ou règle 8090 absente du routeur | `curl localhost:8090/health` sur l'Orin ; sinon vérifier la règle du routeur |
+| Pinces : erreur 503 | l'Arduino n'est pas branché sur la Thor | le brancher en USB sur la Thor ; `/etat` doit répondre `ok` |
+| Caméra marquée « débranchée » | caméra ou hub USB débranché de la Thor | rebrancher ; après un changement de prise, relancer `bash ~/cameras/creer_liens.sh` sur la Thor |
+| Image « camera deja utilisee » | la caméra est prise par un autre programme | le nez sert à `g1-visage`, la ugreen à `face_id` pendant que l'agent tourne |
+| Aperçu vidéo « pas encore généré » | rendu MuJoCo jamais lancé pour ce geste | bouton **Générer l'aperçu** dans l'app, le rendu se fait sur l'Orin |
+| `Connexion échouée à la main ...` dans le journal | mains Inspire RH56 absentes ou éteintes | sans effet sur le reste, les pinces les remplacent |
+
+## Tester l'app sans robot
+
+Sur un PC avec Flutter :
+
+```bash
+flutter run -d chrome
+```
+
+Puis **Mode démo (sans robot)** : données simulées, aucun réseau nécessaire.
+
+Pour produire l'APK du téléphone :
+
+```bash
+flutter build apk --release
+```
+
+Il se trouve dans `build/app/outputs/flutter-apk/app-release.apk`.
